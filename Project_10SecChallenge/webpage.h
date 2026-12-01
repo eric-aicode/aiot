@@ -521,18 +521,20 @@ const char PAGE_HTML[] PROGMEM = R"rawliteral(
       <canvas id="dinoCanvas" width="800" height="240" style="width:100%; height:auto; background:#202124; border:1px solid #535353; border-radius:10px; box-shadow:0 8px 30px rgba(0,0,0,0.7);"></canvas>
     </div>
 
-    <!-- 視圖 4：🏎️ 懸崖勒馬極限煞車 (Cliff Brake Challenge · 極簡巨幕版) -->
-    <div id="boxCliff" style="display:none; width:100%; max-width:min(1280px, 98vw); flex-direction:column; align-items:center; gap:8px;">
-      <div style="width:100%; display:flex; flex-direction:column; align-items:center; justify-content:center; position:relative; padding:2px 0;">
-        <div id="cliffBigDist" class="font-sci-fi" style="font-size:clamp(4rem, 13vw, 9.2rem); font-weight:900; line-height:1; letter-spacing:2px; color:#64748b; font-variant-numeric:tabular-nums; text-align:center; transition:color 0.15s ease;">
+    <!-- 視圖 4：🏎️ 懸崖勒馬極限煞車 (Cliff Brake Challenge · 極簡巨幕融合版) -->
+    <div id="boxCliff" style="display:none; width:100%; max-width:min(1280px, 98vw); position:relative; flex-direction:column; align-items:center;">
+      <canvas id="cliffCanvas" width="1000" height="280" style="width:100%; max-height:70vh; height:auto; background:#0b0f19; border:2px solid var(--border); border-radius:14px; box-shadow:0 12px 36px rgba(0,0,0,0.85); touch-action:none; display:block;"></canvas>
+      <!-- 巨型距離與稱號直接浮印在夜空正中央（貼近賽道、位置更低更聚焦，不遮擋跑車） -->
+      <div style="position:absolute; top:14%; left:0; right:0; display:flex; flex-direction:column; align-items:center; justify-content:center; pointer-events:none;">
+        <div id="cliffBigDist" class="font-sci-fi" style="font-size:clamp(2.2rem, 9.5vw, 7.8rem); font-weight:900; line-height:1; letter-spacing:2px; color:#64748b; font-variant-numeric:tabular-nums; text-align:center; transition:color 0.15s ease;">
           --.- <span style="font-size:0.4em; opacity:0.85;">cm</span>
         </div>
-        <div id="cliffSubRank" style="font-size:clamp(1.1rem, 2.8vw, 2rem); font-weight:800; color:var(--gold); margin-top:4px; min-height:1.3em; letter-spacing:3px; text-align:center;"></div>
-        <div style="position:absolute; right:8px; top:0; font-family:'Share Tech Mono', monospace; font-size:clamp(0.9rem, 1.9vw, 1.2rem); color:var(--muted); font-weight:700;">
-          🏆 <strong id="cliffBestDisplay" style="color:var(--cyan);">--</strong>
-        </div>
+        <div id="cliffSubRank" style="font-size:clamp(0.85rem, 2.3vw, 1.85rem); font-weight:800; color:var(--gold); margin-top:4px; min-height:1.2em; letter-spacing:3px; text-align:center;"></div>
       </div>
-      <canvas id="cliffCanvas" width="1000" height="280" style="width:100%; max-height:48vh; height:auto; background:#0b0f19; border:2px solid var(--border); border-radius:12px; box-shadow:0 10px 30px rgba(0,0,0,0.8); touch-action:none; display:block;"></canvas>
+      <!-- 左上角極簡最佳紀錄徽章（避開右上角收合眼按鈕） -->
+      <div style="position:absolute; left:14px; top:10px; font-family:'Share Tech Mono', monospace; font-size:clamp(0.85rem, 1.7vw, 1.15rem); color:var(--muted); font-weight:700; pointer-events:none;">
+        🏆 <strong id="cliffBestDisplay" style="color:var(--cyan);">--</strong>
+      </div>
     </div>
 
     <!-- 定格結算資訊 -->
