@@ -69,10 +69,10 @@ struct WifiStorage {
   char pass[65];
 };
 
-// 預設雲端韌體下載網址 (Google Drive 直連)
+// 預設雲端韌體下載網址 (GitHub Raw 最新版直連)
 const char DEFAULT_CLOUD_URL[] =
-    "https://drive.google.com/"
-    "uc?export=download&id=1QwJxZ1gZpncdnnJL5c4IYgl0H-iliAxm";
+    "https://raw.githubusercontent.com/eric-aicode/aiot/main/"
+    "Project_10SecChallenge/firmware_10SecChallenge.bin";
 
 // --------------------------- 遊戲模式與狀態機 ---------------------------
 enum GameMode {
@@ -117,9 +117,11 @@ unsigned long lastPressTime = 0;
 unsigned long btnPressStartTime = 0;
 unsigned long btnReleaseStartTime = 0;
 bool longPressTriggered = false;
+bool otaPressTriggered = false;
 
 char apName[32] = "Timer10s";
 char chipIdHex[8] = "0000";
+char mdnsHost[16] = "0000";
 
 // LED & 蜂鳴器非阻塞控制
 unsigned long buzzerOffTime = 0;
@@ -630,7 +632,7 @@ void handleWifiStatus() {
   json += "\"ap_ip\":\"" + WiFi.softAPIP().toString() + "\",";
   json += "\"ap_name\":\"" + String(apName) + "\",";
   json += "\"chip_id\":\"" + String(chipIdHex) + "\",";
-  json += "\"mdns\":\"timer10s.local\"";
+  json += "\"mdns\":\"" + String(mdnsHost) + ".local\"";
   json += "}";
   server.send(200, "application/json", json);
 }
@@ -671,39 +673,127 @@ void handleWifiConnect() {
   server.send(200, "application/json", "{\"status\":\"CONNECTING\"}");
 }
 
-// --------------------------- 雲端 OTA 更新 API ---------------------------
-void handleCloudOTA() {
-  String url = server.hasArg("url") && server.arg("url").length() > 5
-                   ? server.arg("url")
-                   : String(DEFAULT_CLOUD_URL);
-  Serial.printf("[CLOUD-OTA] 準備從雲端更新: %s\n", url.c_str());
+// --------------------------- 雲端 OTA 更新引擎 ---------------------------
+void playBlockingTone(unsigned int freq, unsigned long ms) {
+  pinMode(PIN_BUZZER, OUTPUT);
+  tone(PIN_BUZZER, freq);
+  delay(ms);
+  noTone(PIN_BUZZER);
+}
+
+String extractHostFromUrl(const String &url) {
+  int start = url.indexOf("://");
+  start = (start >= 0) ? start + 3 : 0;
+  int end = url.indexOf('/', start);
+  String host = (end >= 0) ? url.substring(start, end) : url.substring(start);
+  int colon = host.indexOf(':');
+  if (colon >= 0)
+    host = host.substring(0, colon);
+  return host;
+}
+
+void performCloudOTA(const String &url) {
+  Serial.printf("[CLOUD-OTA] 🚀 啟動雲端 OTA 一鍵更新: %s\n", url.c_str());
+
+  // 1. 三連升調啟動音效（聽到後即可放開按鈕！）
+  playBlockingTone(1000, 90);
+  delay(35);
+  playBlockingTone(1400, 90);
+  delay(35);
+  playBlockingTone(2000, 140);
+
+  // 2. 若外部 Wi-Fi 尚未連上，嘗試用 EEPROM 記憶補連最多 10 秒
+  if (WiFi.status() != WL_CONNECTED) {
+    WifiStorage cfg;
+    EEPROM.get(0, cfg);
+    if (cfg.magic == EEPROM_MAGIC && strlen(cfg.ssid) > 0) {
+      Serial.printf("[CLOUD-OTA] 外部 Wi-Fi 未連線，嘗試補連: %s ...\n",
+                    cfg.ssid);
+      WiFi.begin(cfg.ssid, cfg.pass);
+      unsigned long waitStart = millis();
+      bool blink = false;
+      while (WiFi.status() != WL_CONNECTED && millis() - waitStart < 10000) {
+        blink = !blink;
+        setLeds(blink);
+        delay(200);
+        yield();
+      }
+    }
+  }
 
   if (WiFi.status() != WL_CONNECTED) {
-    server.send(400, "text/plain", "請先連線至外部 Wi-Fi 才能進行雲端更新！");
+    Serial.println("[CLOUD-OTA] ❌ 無法連上外部 Wi-Fi，取消更新！");
+    for (int i = 0; i < 3; i++) {
+      setLeds(true);
+      playBlockingTone(280, 160);
+      setLeds(false);
+      delay(80);
+    }
     return;
   }
 
-  server.send(200, "text/plain", "雲端更新已啟動，正在下載寫入韌體並重啟中...");
-  delay(100);
+  // 3. 騰出最大 RAM 供 BearSSL HTTPS 下載 (先關閉 SSE / DNS / mDNS / SoftAP)
+  // 💡 進入連線階段：按鈕燈「恆亮」，明確告知已開始連線 GitHub 伺服器
+  setLeds(true);
+  for (int i = 0; i < MAX_SSE_CLIENTS; i++) {
+    if (sseClients[i])
+      sseClients[i].stop();
+  }
+  dnsServer.stop();
+  MDNS.end();
+  WiFi.softAPdisconnect(true);
+  WiFi.mode(WIFI_STA);
+  delay(150);
+  Serial.printf("[CLOUD-OTA] 釋放記憶體完成，可用 Heap: %u bytes\n",
+                ESP.getFreeHeap());
 
-  ESPhttpUpdate.setLedPin(PIN_LED_EXT, HIGH);
+  // 4. 設定進度燈號與完成音效回呼
+  // 💡 真正開始下載寫入 Flash 時：每 80ms 翻轉一次 (每秒約閃 6
+  // 次俐落極速急閃，一眼就知道正在燒錄！)
   ESPhttpUpdate.rebootOnUpdate(true);
-  ESPhttpUpdate.followRedirects(true);
+  ESPhttpUpdate.setFollowRedirects(HTTPC_STRICT_FOLLOW_REDIRECTS);
+  ESPhttpUpdate.onProgress([](int cur, int total) {
+    static unsigned long lastBlinkMs = 0;
+    static bool otaBlink = false;
+    unsigned long nowMs = millis();
+    if (nowMs - lastBlinkMs >= 80) {
+      lastBlinkMs = nowMs;
+      otaBlink = !otaBlink;
+      digitalWrite(PIN_LED_EXT, otaBlink ? HIGH : LOW);
+    }
+  });
+  ESPhttpUpdate.onEnd([]() {
+    digitalWrite(PIN_LED_EXT, HIGH);
+    playBlockingTone(1568, 120);
+    delay(40);
+    playBlockingTone(2093, 220);
+    delay(250);
+    digitalWrite(PIN_LED_EXT, LOW);
+  });
 
+  // 5. 開始下載並寫入 Flash
   t_httpUpdate_return ret;
   if (url.startsWith("https://")) {
     WiFiClientSecure secureClient;
     secureClient.setInsecure();
-    secureClient.setBufferSizes(1024, 512);
+    String host = extractHostFromUrl(url);
+    if (WiFiClientSecure::probeMaxFragmentLength(host, 443, 2048)) {
+      secureClient.setBufferSizes(2048, 512);
+    } else if (WiFiClientSecure::probeMaxFragmentLength(host, 443, 4096)) {
+      secureClient.setBufferSizes(4096, 512);
+    } else {
+      secureClient.setBufferSizes(16384, 512);
+    }
     ret = ESPhttpUpdate.update(secureClient, url);
   } else {
     WiFiClient plainClient;
     ret = ESPhttpUpdate.update(plainClient, url);
   }
 
+  // 6. 若未成功重啟（代表更新失敗），發出三聲低音警告並自動恢復熱點與服務
   switch (ret) {
   case HTTP_UPDATE_FAILED:
-    Serial.printf("[CLOUD-OTA] 更新失敗 Error (%d): %s\n",
+    Serial.printf("[CLOUD-OTA] ❌ 更新失敗 Error (%d): %s\n",
                   ESPhttpUpdate.getLastError(),
                   ESPhttpUpdate.getLastErrorString().c_str());
     break;
@@ -712,8 +802,45 @@ void handleCloudOTA() {
     break;
   case HTTP_UPDATE_OK:
     Serial.println("[CLOUD-OTA] 更新成功，正在自動重啟！");
-    break;
+    return;
   }
+
+  for (int i = 0; i < 3; i++) {
+    setLeds(true);
+    playBlockingTone(280, 180);
+    setLeds(false);
+    delay(90);
+  }
+
+  // 自動恢復 SoftAP + DNS + mDNS，絕不當機！
+  WiFi.mode(WIFI_AP_STA);
+  WiFi.softAPConfig(IPAddress(192, 168, 4, 1), IPAddress(192, 168, 4, 1),
+                    IPAddress(255, 255, 255, 0));
+  WiFi.softAP(apName, "", 1);
+  dnsServer.setErrorReplyCode(DNSReplyCode::NoError);
+  dnsServer.start(DNS_PORT, "*", IPAddress(192, 168, 4, 1));
+  if (MDNS.begin(mdnsHost)) {
+    MDNS.addService("http", "tcp", 80);
+  }
+  Serial.println("[CLOUD-OTA] 已自動恢復本機熱點與網頁服務。");
+}
+
+void handleCloudOTA() {
+  String url = server.hasArg("url") && server.arg("url").length() > 5
+                   ? server.arg("url")
+                   : String(DEFAULT_CLOUD_URL);
+  Serial.printf("[CLOUD-OTA] 網頁觸發板子端更新: %s\n", url.c_str());
+
+  if (WiFi.status() != WL_CONNECTED) {
+    server.send(400, "text/plain", "請先連線至外部 Wi-Fi 才能進行雲端更新！");
+    return;
+  }
+
+  server.send(200, "text/plain",
+              "雲端更新已啟動！按鈕燈將高速閃爍，完成後會自動重開機...");
+  delay(150);
+
+  performCloudOTA(url);
 }
 
 // --------------------------- 初始化設定 ---------------------------
@@ -737,6 +864,7 @@ void setup() {
   uint32_t chipId = ESP.getChipId();
   randomSeed(micros() ^ ESP.getCycleCount());
   snprintf(chipIdHex, sizeof(chipIdHex), "%04X", (uint16_t)(chipId & 0xFFFF));
+  snprintf(mdnsHost, sizeof(mdnsHost), "%04x", (uint16_t)(chipId & 0xFFFF));
   snprintf(apName, sizeof(apName), "Timer10s_%s", chipIdHex);
 
   WiFi.mode(WIFI_AP_STA);
@@ -748,9 +876,9 @@ void setup() {
 
   Serial.printf("[WIFI] 專屬熱點: %s (http://192.168.4.1/)\n", apName);
 
-  if (MDNS.begin("timer10s")) {
+  if (MDNS.begin(mdnsHost)) {
     MDNS.addService("http", "tcp", 80);
-    Serial.println("[mDNS] 網址支援: http://timer10s.local/");
+    Serial.printf("[mDNS] 專屬短網址支援: http://%s.local/\n", mdnsHost);
   }
 
   dnsServer.setErrorReplyCode(DNSReplyCode::NoError);
@@ -865,17 +993,16 @@ void loop() {
   }
 
   // 🌐 每當成功連上外部 Wi-Fi 或取得新區網 IP 時，立即重啟並重新廣播 mDNS，確保
-  // http://timer10s.local/ 秒速生效！
+  // http://<4碼>.local/ 秒速生效！
   if (WiFi.status() == WL_CONNECTED) {
     IPAddress curIp = WiFi.localIP();
     if (curIp != IPAddress(0, 0, 0, 0) && curIp != lastMdnsStaIp) {
       lastMdnsStaIp = curIp;
       MDNS.end();
-      if (MDNS.begin("timer10s")) {
+      if (MDNS.begin(mdnsHost)) {
         MDNS.addService("http", "tcp", 80);
-        Serial.printf(
-            "[mDNS] 已於新區網 (%s) 重新廣播: http://timer10s.local/\n",
-            curIp.toString().c_str());
+        Serial.printf("[mDNS] 已於新區網 (%s) 重新廣播: http://%s.local/\n",
+                      curIp.toString().c_str(), mdnsHost);
       }
     }
   }
@@ -971,6 +1098,7 @@ void loop() {
         btnPressStartTime = now;
         btnReleaseStartTime = 0;
         longPressTriggered = false;
+        otaPressTriggered = false;
         handleActionTrigger(); // ⚡ 零延遲瞬發！
       }
     }
@@ -1000,6 +1128,22 @@ void loop() {
                     modeNames[currentGameMode]);
     }
 
+    // 🚀 實體大按鈕持續長按 5.0 秒：免開網頁直接觸發 GitHub 雲端 OTA 一鍵更新！
+    if (!otaPressTriggered && (now - btnPressStartTime >= 5000)) {
+      otaPressTriggered = true;
+      Serial.println("[BUTTON] 實體按鈕長按 5.0s！啟動免開網頁 GitHub 雲端 OTA "
+                     "一鍵更新！");
+      performCloudOTA(String(DEFAULT_CLOUD_URL));
+      lastPressTime = millis();
+      if (digitalRead(PIN_BUTTON) == HIGH) {
+        btnPhysState = BTN_STATE_RELEASED;
+        btnReleaseStartTime = 0;
+        longPressTriggered = false;
+        otaPressTriggered = false;
+      }
+      return;
+    }
+
     // 嚴格釋放確認：必須完全放開連續保持 HIGH 達 releaseMs，任何 LOW
     // 都會重置釋放計時！
     if (pinVal == HIGH) {
@@ -1010,6 +1154,7 @@ void loop() {
         btnPhysState = BTN_STATE_RELEASED;
         btnReleaseStartTime = 0;
         longPressTriggered = false;
+        otaPressTriggered = false;
 
         // 🦖 模式 3 (經典小恐龍)：實體按鍵放開時廣播
         // DINO_RELEASE，達成短按小跳、按住大跳！
