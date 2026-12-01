@@ -1376,7 +1376,7 @@ const char PAGE_HTML[] PROGMEM = R"rawliteral(
       }
       else if (data.type === 'BRAKE') {
         if (currentGameMode === 4) {
-          brakeCliffGame();
+          brakeCliffGame(data.elapsed);
         }
       }
       else if (data.type === 'CLIFF_TIMEOUT') {
@@ -1418,6 +1418,17 @@ const char PAGE_HTML[] PROGMEM = R"rawliteral(
       if (unlockModal) unlockModal.classList.remove('open');
     }
 
+    function copyTextQuick(txt) {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(txt).then(() => showToast('📋 已複製：' + txt)).catch(() => {});
+      } else {
+        const ta = document.createElement('textarea');
+        ta.value = txt; document.body.appendChild(ta); ta.select();
+        try { document.execCommand('copy'); showToast('📋 已複製：' + txt); } catch(e) {}
+        document.body.removeChild(ta);
+      }
+    }
+
     function checkWifiStatus() {
       fetch('/api/wifi/status')
         .then(r => r.json())
@@ -1429,18 +1440,37 @@ const char PAGE_HTML[] PROGMEM = R"rawliteral(
           if (d.connected) {
             btnWifi.classList.add('online');
             btnWifi.innerHTML = '🌐 Wi-Fi: ' + d.ssid;
+            const ipUrl = 'http://' + d.ip + '/';
+            const mdnsUrl = 'http://' + d.mdns + '/';
             box.innerHTML = `
-              <div style="color:var(--green); font-weight:800;">✅ 已連線外部 Wi-Fi: <strong>${d.ssid}</strong></div>
-              <div>區網 IP: <strong>http://${d.ip}/</strong></div>
-              <div>mDNS 網址: <strong>http://${d.mdns}/</strong></div>
-              <div style="font-size:0.75rem; color:var(--muted); margin-top:4px;">同 Wi-Fi 內的手機或電腦輸入上述網址皆可直連！</div>
+              <div style="color:var(--green); font-weight:800; margin-bottom:8px;">✅ 已連線外部 Wi-Fi: <strong>${d.ssid}</strong></div>
+              <div style="display:flex; flex-direction:column; gap:8px;">
+                <div style="display:flex; gap:6px; align-items:center;">
+                  <a href="${ipUrl}" style="flex:1; display:flex; align-items:center; justify-content:center; gap:6px; padding:10px 12px; border-radius:10px; background:linear-gradient(135deg,#00ff87,#00f2fe); color:#000; font-weight:900; font-size:0.95rem; text-decoration:none; letter-spacing:0.5px;">
+                    🚀 直接開啟 ${ipUrl}
+                  </a>
+                  <button class="pill-btn" style="padding:10px 10px;" onclick="copyTextQuick('${ipUrl}')" title="複製 IP 網址">📋</button>
+                </div>
+                <div style="display:flex; gap:6px; align-items:center;">
+                  <a href="${mdnsUrl}" style="flex:1; display:flex; align-items:center; justify-content:center; gap:6px; padding:8px 12px; border-radius:10px; background:rgba(0,242,254,0.16); border:1px solid var(--cyan); color:var(--cyan); font-weight:800; font-size:0.88rem; text-decoration:none;">
+                    🔗 直接開啟 ${mdnsUrl}
+                  </a>
+                  <button class="pill-btn" style="padding:8px 10px;" onclick="copyTextQuick('${mdnsUrl}')" title="複製 mDNS 網址">📋</button>
+                </div>
+              </div>
+              <div style="font-size:0.75rem; color:var(--muted); margin-top:8px; line-height:1.45;">
+                💡 請將平板 / 手機 Wi-Fi 切回「<strong>${d.ssid}</strong>」後，直接點上方按鈕即可無痛跳轉，免手打網址！
+              </div>
             `;
           } else {
             btnWifi.classList.remove('online');
             btnWifi.innerHTML = '🌐 網路與雲端';
+            const apUrl = 'http://' + d.ap_ip + '/';
             box.innerHTML = `
-              <div style="color:var(--gold); font-weight:700;">⚠️ 尚未連接外部 Wi-Fi</div>
-              <div>本機熱點保底: <strong>http://${d.ap_ip}/</strong></div>
+              <div style="color:var(--gold); font-weight:700; margin-bottom:6px;">⚠️ 尚未連接外部 Wi-Fi</div>
+              <a href="${apUrl}" style="display:inline-flex; align-items:center; gap:4px; color:var(--cyan); font-weight:800; text-decoration:underline;">
+                本機熱點保底: ${apUrl}
+              </a>
               <div style="font-size:0.75rem; color:var(--muted); margin-top:4px;">請在下方設定連上教室/手機熱點，即可讓其他電腦存取或進行雲端更新。</div>
             `;
           }
@@ -1483,7 +1513,11 @@ const char PAGE_HTML[] PROGMEM = R"rawliteral(
       body.append('pass', pass);
       fetch('/api/wifi/connect', { method: 'POST', body: body })
         .then(r => r.json())
-        .then(() => { setTimeout(checkWifiStatus, 6000); })
+        .then(() => {
+          setTimeout(checkWifiStatus, 3000);
+          setTimeout(checkWifiStatus, 6000);
+          setTimeout(checkWifiStatus, 9500);
+        })
         .catch(() => alert('發送連線指令失敗'));
     }
 
@@ -1932,6 +1966,10 @@ const char PAGE_HTML[] PROGMEM = R"rawliteral(
       bottomHint.innerHTML = '<span>🦖 拍擊實體大按鈕起跑跳躍！</span>';
     }
 
+    const FIXED_STEP_MS = 1000 / 60; // 🔒 跨載具 60Hz 固定物理步長 (16.6667ms，徹底消除 30Hz/60Hz/120Hz 差異)
+    let dinoLastFrameTime = 0;
+    let dinoAccumulator = 0;
+
     function startDinoGame() {
       isDinoRunning = true;
       isDinoOver = false;
@@ -1942,6 +1980,8 @@ const char PAGE_HTML[] PROGMEM = R"rawliteral(
       dino.y = GROUND_Y - 47;
       dino.vy = 0;
       dino.isGrounded = true;
+      dinoLastFrameTime = performance.now();
+      dinoAccumulator = 0;
 
       bottomHint.className = 'bottom-hint';
       bottomHint.innerHTML = '<span>⚡ 慢速起跑奔馳中！拍擊按鈕跳躍！</span>';
@@ -2142,10 +2182,8 @@ const char PAGE_HTML[] PROGMEM = R"rawliteral(
       bottomHint.innerHTML = `<span>💥 GAME OVER (${finalScore} 分)！拍擊實體按鈕重新起跑！</span>`;
     }
 
-    function dinoLoop() {
-      if (!isDinoRunning || currentGameMode !== 3) return;
-
-      // 物理跳躍與重力模擬
+    function stepDinoPhysics() {
+      // 物理跳躍與重力模擬 (固定 60Hz 步長)
       dino.y += dino.vy;
       dino.vy += dino.gravity;
       if (dino.y >= GROUND_Y - 47) {
@@ -2167,7 +2205,6 @@ const char PAGE_HTML[] PROGMEM = R"rawliteral(
         playTone(987, 'square', 0.08, 0.4);
         setTimeout(() => playTone(1318, 'square', 0.1, 0.45), 90);
       }
-      updateDinoScoreBoard();
 
       // 雲朵緩速漂移
       clouds.forEach(c => {
@@ -2182,7 +2219,7 @@ const char PAGE_HTML[] PROGMEM = R"rawliteral(
 
         if (checkDinoCollision(dino, obs)) {
           endDinoGame();
-          return;
+          return false;
         }
 
         if (obs.x + obs.w < -30) {
@@ -2196,7 +2233,23 @@ const char PAGE_HTML[] PROGMEM = R"rawliteral(
       if (!lastObs || (800 - lastObs.x >= minGap + Math.random() * 200)) {
         spawnObstacle();
       }
+      return true;
+    }
 
+    function dinoLoop() {
+      if (!isDinoRunning || currentGameMode !== 3) return;
+
+      const now = performance.now();
+      const dt = Math.min(now - dinoLastFrameTime, 100);
+      dinoLastFrameTime = now;
+      dinoAccumulator += dt;
+
+      while (dinoAccumulator >= FIXED_STEP_MS) {
+        if (!stepDinoPhysics()) return;
+        dinoAccumulator -= FIXED_STEP_MS;
+      }
+
+      updateDinoScoreBoard();
       drawDinoScene();
       dinoLoopId = requestAnimationFrame(dinoLoop);
     }
@@ -2214,9 +2267,33 @@ const char PAGE_HTML[] PROGMEM = R"rawliteral(
     let cliffState = 'READY'; // READY, ACCEL, BRAKING, STOPPED, FALLING
     let cliffStartTime = 0;
     let cliffResetTime = 0;
+    let cliffLastFrameTime = 0;
+    let cliffAccumulator = 0;
+    let cliffHasAuthBrake = false;
     const CLIFF_ROAD_Y = 215;
     const CLIFF_EDGE_X = 860; // 懸崖邊緣位置 (跑道長達 820px)
     const CAR_START_X = 40;   // 起跑線
+
+    // 🔒 確定性加速位置計算：給定 ESP8266 權威毫秒數，所有載具(30Hz/60Hz/120Hz)皆算出完全相同的精準車頭位置與車速！
+    function computeCliffAccelAtMs(elapsedMs) {
+      let x = CAR_START_X;
+      let spd = 0.8;
+      const clampedMs = Math.max(0, Math.min(elapsedMs, 3500));
+      const fullSteps = Math.floor(clampedMs / FIXED_STEP_MS);
+      const frac = (clampedMs - fullSteps * FIXED_STEP_MS) / FIXED_STEP_MS;
+      for (let i = 0; i < fullSteps; i++) {
+        spd = Math.min(spd + car.accel, car.maxSpeed);
+        x += spd;
+        if (x + car.w >= CLIFF_EDGE_X) {
+          return { x, speed: spd, overEdge: true };
+        }
+      }
+      if (frac > 0) {
+        spd = Math.min(spd + car.accel * frac, car.maxSpeed);
+        x += spd * frac;
+      }
+      return { x, speed: spd, overEdge: (x + car.w >= CLIFF_EDGE_X) };
+    }
 
     let cliffBestCm = parseFloat(localStorage.getItem('cliff10s_best') || '999');
 
@@ -2250,8 +2327,10 @@ const char PAGE_HTML[] PROGMEM = R"rawliteral(
     }
 
     function initCliffGame() {
-      if (cliffLoopId) cancelAnimationFrame(cliffLoopId);
+      if (cliffLoopId) { cancelAnimationFrame(cliffLoopId); cliffLoopId = null; }
       cliffState = 'READY';
+      cliffAccumulator = 0;
+      cliffHasAuthBrake = false;
       car.x = CAR_START_X;
       car.y = CLIFF_ROAD_Y - 24;
       car.speed = 0;
@@ -2288,6 +2367,9 @@ const char PAGE_HTML[] PROGMEM = R"rawliteral(
       if (cliffState === 'ACCEL' || cliffState === 'BRAKING') return;
 
       cliffStartTime = performance.now();
+      cliffLastFrameTime = cliffStartTime;
+      cliffAccumulator = 0;
+      cliffHasAuthBrake = false;
       car.x = CAR_START_X;
       car.y = CLIFF_ROAD_Y - 24;
       car.speed = 0.8;
@@ -2313,22 +2395,46 @@ const char PAGE_HTML[] PROGMEM = R"rawliteral(
       cliffLoop();
     }
 
-    function brakeCliffGame() {
+    function brakeCliffGame(authElapsedMs) {
       if (currentGameMode !== 4) return;
-      if (cliffState !== 'ACCEL') return;
-      // 僅在起跑後 180ms 內防連點彈跳
-      if (performance.now() - cliffStartTime < 180) return;
 
-      cliffState = 'BRAKING';
+      const hasAuth = (typeof authElapsedMs === 'number' && !isNaN(authElapsedMs));
+      const wasAlreadyBraking = (cliffState === 'BRAKING' || cliffState === 'FALLING' || cliffState === 'STOPPED');
 
-      bottomHint.className = 'bottom-hint';
-      bottomHint.innerHTML = '<span>💨 煞車滑行中...</span>';
+      if (hasAuth) {
+        if (cliffHasAuthBrake || cliffState === 'READY' || cliffState === 'STOPPED') return;
+        cliffHasAuthBrake = true;
+        // 🎯 跨載具權威校正：直接鎖定 ESP8266 實測毫秒下的精準起煞座標與車速，確保全場所有載具停車距離分毫不差！
+        const snap = computeCliffAccelAtMs(authElapsedMs);
+        car.x = snap.x;
+        car.speed = snap.speed;
+        car.y = CLIFF_ROAD_Y - 24;
+        car.vy = 0;
+        car.angle = 0;
+        cliffAccumulator = 0;
+        cliffLastFrameTime = performance.now();
+        cliffState = snap.overEdge ? 'FALLING' : 'BRAKING';
+      } else {
+        if (cliffState !== 'ACCEL') return;
+        if (performance.now() - cliffStartTime < 180) return;
+        cliffState = 'BRAKING';
+      }
 
-      // 尖銳刺耳輪胎摩擦音效
-      playTone(1800, 'square', 0.12, 0.5);
-      setTimeout(() => playTone(1200, 'sawtooth', 0.25, 0.6), 60);
-      document.body.classList.add('screen-shake');
-      setTimeout(() => document.body.classList.remove('screen-shake'), 200);
+      if (!wasAlreadyBraking) {
+        bottomHint.className = 'bottom-hint';
+        bottomHint.innerHTML = '<span>💨 煞車滑行中...</span>';
+
+        // 尖銳刺耳輪胎摩擦音效
+        playTone(1800, 'square', 0.12, 0.5);
+        setTimeout(() => playTone(1200, 'sawtooth', 0.25, 0.6), 60);
+        document.body.classList.add('screen-shake');
+        setTimeout(() => document.body.classList.remove('screen-shake'), 200);
+      }
+
+      if (!cliffLoopId) {
+        cliffLastFrameTime = performance.now();
+        cliffLoop();
+      }
     }
 
     function handleCliffTap() {
@@ -2368,10 +2474,8 @@ const char PAGE_HTML[] PROGMEM = R"rawliteral(
       }
     }
 
-    function cliffLoop() {
-      if (currentGameMode !== 4) return;
-
-      // 物理推進狀態機
+    function stepCliffPhysics() {
+      // 物理推進狀態機 (固定 60Hz 步長，全載具完全一致)
       if (cliffState === 'ACCEL') {
         car.speed = Math.min(car.speed + car.accel, car.maxSpeed);
         car.x += car.speed;
@@ -2562,7 +2666,7 @@ const char PAGE_HTML[] PROGMEM = R"rawliteral(
         cliffBigDist.style.textShadow = '0 0 24px rgba(255,0,85,0.6)';
       }
 
-      // 更新煙霧與排氣粒子
+      // 更新煙霧與排氣粒子 (固定 60Hz 步長)
       for (let i = cliffSmokes.length - 1; i >= 0; i--) {
         const p = cliffSmokes[i];
         p.x += p.vx;
@@ -2586,6 +2690,20 @@ const char PAGE_HTML[] PROGMEM = R"rawliteral(
         e.vy += 0.2;
         e.life++;
         if (e.life >= e.maxLife) cliffExplosions.splice(i, 1);
+      }
+    }
+
+    function cliffLoop() {
+      if (currentGameMode !== 4) { cliffLoopId = null; return; }
+
+      const now = performance.now();
+      const dt = Math.min(now - cliffLastFrameTime, 100);
+      cliffLastFrameTime = now;
+      cliffAccumulator += dt;
+
+      while (cliffAccumulator >= FIXED_STEP_MS) {
+        stepCliffPhysics();
+        cliffAccumulator -= FIXED_STEP_MS;
       }
 
       drawCliffScene();

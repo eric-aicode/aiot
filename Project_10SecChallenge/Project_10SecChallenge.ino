@@ -490,14 +490,17 @@ void handleActionTrigger() {
       }
       currentState = STATE_RESULT;
       stopTimeMs = now;
+      unsigned long elapsed = stopTimeMs - startTimeMs;
       cooldownUntilMs = now + CELEBRATE_MS;
       hasSentWaitReset = false;
       playAsyncTone(2400, 160); // 輪胎尖叫煞車急煞音效
       String json =
           "{\"type\":\"BRAKE\",\"mode\":4,\"time\":" + String(stopTimeMs) +
+          ",\"elapsed\":" + String(elapsed) +
           ",\"cooldown\":" + String(CELEBRATE_MS) + "}";
       broadcastSSE(json);
-      Serial.println("[CLIFF] 第 2 拍！緊急死踩煞車！！");
+      Serial.printf("[CLIFF] 第 2 拍！緊急死踩煞車 (經過 %lu ms)！！\n",
+                    elapsed);
     } else if (currentState == STATE_RESULT) {
       if (now < cooldownUntilMs) {
         Serial.println("[GAME] 1 秒慶祝鎖定中，防連點忽略！");
