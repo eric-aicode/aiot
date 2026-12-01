@@ -804,9 +804,20 @@ void performCloudOTA(const String &url) {
     digitalWrite(PIN_LED_EXT, LOW);
   });
 
-  // 5. 開始下載並寫入 Flash（移除會拖慢且切碎記憶體的 probeMaxFragmentLength，改為直連 + 最多自動重試 3 次！）
+  // 5. 開始下載並寫入 Flash（內建「晶片錯峰排隊 + 隨機退避重試 5 次」，多顆同時按也不撞車！）
+  // 先依晶片 ID 隨機錯開 0.2 ~ 3.6 秒，避免多顆同時按下去瞬間擠爆同一個 2.4GHz 頻道！
+  unsigned long initialStaggerMs = ((ESP.getChipId() % 4) * 900) + random(200, 900);
+  Serial.printf("[CLOUD-OTA] 錯峰排隊等待 %lu ms 後開始連線...\n", initialStaggerMs);
+  unsigned long staggerStart = millis();
+  while (millis() - staggerStart < initialStaggerMs) {
+    setLeds(((millis() - staggerStart) / 300) % 2 == 0);
+    delay(50);
+    yield();
+  }
+
   t_httpUpdate_return ret = HTTP_UPDATE_FAILED;
-  for (int attempt = 1; attempt <= 3; attempt++) {
+  const int MAX_OTA_ATTEMPTS = 5;
+  for (int attempt = 1; attempt <= MAX_OTA_ATTEMPTS; attempt++) {
     if (WiFi.status() != WL_CONNECTED) {
       lastOtaError = "下載途中 Wi-Fi 斷線 (st=" + String(WiFi.status()) + ")";
       Serial.println("[CLOUD-OTA] Wi-Fi 途中斷線，中止重試。");
@@ -815,8 +826,8 @@ void performCloudOTA(const String &url) {
     setLeds(true); // 連線中恆亮
     uint32_t heapBefore = ESP.getFreeHeap();
     uint32_t blkBefore = ESP.getMaxFreeBlockSize();
-    Serial.printf("[CLOUD-OTA] 第 %d/3 次嘗試下載 (Heap: %u, MaxBlk: %u)...\n",
-                  attempt, heapBefore, blkBefore);
+    Serial.printf("[CLOUD-OTA] 第 %d/%d 次嘗試下載 (Heap: %u, MaxBlk: %u)...\n",
+                  attempt, MAX_OTA_ATTEMPTS, heapBefore, blkBefore);
 
     String sslDiag = "";
     if (url.startsWith("https://")) {
@@ -850,11 +861,16 @@ void performCloudOTA(const String &url) {
                    "]";
     Serial.printf("[CLOUD-OTA] 第 %d 次失敗: %s\n", attempt,
                   lastOtaError.c_str());
-    if (attempt < 3) {
-      // 重試前稍等 1.5 秒讓路由器緩衝並清理 TCP 狀態
-      for (int k = 0; k < 6; k++) {
-        setLeds(k % 2 == 0);
-        delay(250);
+    if (attempt < MAX_OTA_ATTEMPTS) {
+      // 🔀 隨機指數退避 (2~5s -> 4~8s -> 5~10s -> 6~12s)，自動讓道給正在全速下載的按鈕，錯峰接力過關！
+      unsigned long minBackoff = (attempt == 1) ? 2000 : (attempt == 2) ? 4000 : (attempt == 3) ? 5000 : 6000;
+      unsigned long maxBackoff = (attempt == 1) ? 5000 : (attempt == 2) ? 8000 : (attempt == 3) ? 10000 : 12000;
+      unsigned long waitMs = random(minBackoff, maxBackoff);
+      Serial.printf("[CLOUD-OTA] 頻道忙碌，隨機退避 %lu ms 後重試...\n", waitMs);
+      unsigned long bStart = millis();
+      while (millis() - bStart < waitMs) {
+        setLeds(((millis() - bStart) / 250) % 2 == 0);
+        delay(50);
         yield();
       }
     }
