@@ -760,18 +760,20 @@ void performCloudOTA(const String &url) {
     return;
   }
 
-  // 3. 釋放背景連線 RAM（不切換 WiFi.mode 以免把剛連好的外部 STA 踢斷！）
+  // 3. 釋放背景連線 RAM（停掉 WebServer/SSE/DNS/mDNS，但不切換 WiFi.mode 以免踢斷外部 STA！）
   // 💡 進入連線階段：按鈕燈「恆亮」，明確告知已連上 Wi-Fi、正在連線 GitHub
   setLeds(true);
   for (int i = 0; i < MAX_SSE_CLIENTS; i++) {
     if (sseClients[i])
       sseClients[i].stop();
   }
+  server.stop();
   dnsServer.stop();
   MDNS.end();
-  delay(100);
-  Serial.printf("[CLOUD-OTA] 釋放記憶體完成，IP: %s, 可用 Heap: %u bytes\n",
-                WiFi.localIP().toString().c_str(), ESP.getFreeHeap());
+  delay(120);
+  Serial.printf("[CLOUD-OTA] 釋放記憶體完成，IP: %s, 可用 Heap: %u bytes, MaxBlk: %u bytes\n",
+                WiFi.localIP().toString().c_str(), ESP.getFreeHeap(),
+                ESP.getMaxFreeBlockSize());
 
   // 4. 設定進度燈號、25秒長逾時與四音凱旋成功音效
   // 💡 真正開始下載寫入 Flash 時：每 80ms 翻轉一次 (每秒約閃 6 次俐落極速急閃)
@@ -816,12 +818,20 @@ void performCloudOTA(const String &url) {
     Serial.printf("[CLOUD-OTA] 第 %d/3 次嘗試下載 (Heap: %u, MaxBlk: %u)...\n",
                   attempt, heapBefore, blkBefore);
 
+    String sslDiag = "";
     if (url.startsWith("https://")) {
       WiFiClientSecure secureClient;
       secureClient.setInsecure();
       secureClient.setBufferSizes(16384, 512);
       secureClient.setTimeout(25000);
       ret = ESPhttpUpdate.update(secureClient, url);
+      if (ret != HTTP_UPDATE_OK) {
+        char sslBuf[64] = {0};
+        int sslErr = secureClient.getLastSSLError(sslBuf, sizeof(sslBuf));
+        if (sslErr != 0) {
+          sslDiag = " SSL(" + String(sslErr) + "):" + String(sslBuf);
+        }
+      }
     } else {
       WiFiClient plainClient;
       plainClient.setTimeout(25000);
@@ -834,7 +844,7 @@ void performCloudOTA(const String &url) {
     }
     int errCode = ESPhttpUpdate.getLastError();
     String errStr = ESPhttpUpdate.getLastErrorString();
-    lastOtaError = "Err(" + String(errCode) + ") " + errStr +
+    lastOtaError = "Err(" + String(errCode) + ") " + errStr + sslDiag +
                    " [Heap:" + String(heapBefore / 1024) + "K Blk:" +
                    String(blkBefore / 1024) + "K RSSI:" + String(WiFi.RSSI()) +
                    "]";
@@ -865,13 +875,14 @@ void performCloudOTA(const String &url) {
   playBlockingTone(220, 420);
   setLeds(false);
 
-  // 自動恢復 DNS + mDNS，絕不當機！
+  // 自動恢復 WebServer + DNS + mDNS，絕不當機！
+  server.begin();
   dnsServer.setErrorReplyCode(DNSReplyCode::NoError);
   dnsServer.start(DNS_PORT, "*", IPAddress(192, 168, 4, 1));
   if (MDNS.begin(mdnsHost)) {
     MDNS.addService("http", "tcp", 80);
   }
-  Serial.println("[CLOUD-OTA] 已自動恢復 DNS 與 mDNS 網頁服務。");
+  Serial.println("[CLOUD-OTA] 已自動恢復 WebServer、DNS 與 mDNS 網頁服務。");
 }
 
 void handleCloudOTA() {
