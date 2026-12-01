@@ -764,10 +764,15 @@ void performCloudOTA(const String &url) {
   });
   ESPhttpUpdate.onEnd([]() {
     digitalWrite(PIN_LED_EXT, HIGH);
-    playBlockingTone(1568, 120);
-    delay(40);
-    playBlockingTone(2093, 220);
-    delay(250);
+    // 🎉 成功過關凱旋四音 (Do-Mi-Sol-高Do)，一聽就知道 100% 燒錄成功！
+    playBlockingTone(1046, 90);
+    delay(25);
+    playBlockingTone(1318, 90);
+    delay(25);
+    playBlockingTone(1568, 90);
+    delay(25);
+    playBlockingTone(2093, 240);
+    delay(200);
     digitalWrite(PIN_LED_EXT, LOW);
   });
 
@@ -1128,10 +1133,10 @@ void loop() {
                     modeNames[currentGameMode]);
     }
 
-    // 🚀 實體大按鈕持續長按 5.0 秒：免開網頁直接觸發 GitHub 雲端 OTA 一鍵更新！
-    if (!otaPressTriggered && (now - btnPressStartTime >= 5000)) {
+    // 🚀 實體大按鈕持續長按 8.0 秒：免開網頁直接觸發 GitHub 雲端 OTA 一鍵更新！
+    if (!otaPressTriggered && (now - btnPressStartTime >= 8000)) {
       otaPressTriggered = true;
-      Serial.println("[BUTTON] 實體按鈕長按 5.0s！啟動免開網頁 GitHub 雲端 OTA "
+      Serial.println("[BUTTON] 實體按鈕長按 8.0s！啟動免開網頁 GitHub 雲端 OTA "
                      "一鍵更新！");
       performCloudOTA(String(DEFAULT_CLOUD_URL));
       lastPressTime = millis();
