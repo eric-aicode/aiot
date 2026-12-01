@@ -521,14 +521,18 @@ const char PAGE_HTML[] PROGMEM = R"rawliteral(
       <canvas id="dinoCanvas" width="800" height="240" style="width:100%; height:auto; background:#202124; border:1px solid #535353; border-radius:10px; box-shadow:0 8px 30px rgba(0,0,0,0.7);"></canvas>
     </div>
 
-    <!-- 視圖 4：🏎️ 懸崖勒馬極限煞車 (Cliff Brake Challenge) -->
+    <!-- 視圖 4：🏎️ 懸崖勒馬極限煞車 (Cliff Brake Challenge · 極簡巨幕版) -->
     <div id="boxCliff" style="display:none; width:100%; max-width:min(1280px, 98vw); flex-direction:column; align-items:center; gap:8px;">
-      <div style="width:100%; display:grid; grid-template-columns:auto 1fr auto; align-items:center; font-family:'Share Tech Mono', 'Courier New', monospace; font-size:clamp(0.9rem, 2vw, 1.25rem); font-weight:700; color:var(--muted); padding:0 8px; gap:8px;">
-        <span style="text-align:left; white-space:nowrap;">🏎️ 車速: <strong id="cliffSpeedDisplay" style="color:var(--gold); font-family:'Share Tech Mono', monospace; font-variant-numeric:tabular-nums; display:inline-block; min-width:40px; text-align:right;">0</strong> km/h</span>
-        <span style="text-align:center; color:var(--text); font-weight:800; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;" id="cliffStatusBanner">第 1 拍起跑狂飆 · 第 2 拍死命急煞！</span>
-        <span style="text-align:right; white-space:nowrap;">🏆 最佳: <strong id="cliffBestDisplay" style="color:var(--cyan); font-family:'Share Tech Mono', monospace; font-variant-numeric:tabular-nums; display:inline-block; min-width:55px; text-align:right;">--</strong></span>
+      <div style="width:100%; display:flex; flex-direction:column; align-items:center; justify-content:center; position:relative; padding:2px 0;">
+        <div id="cliffBigDist" class="font-sci-fi" style="font-size:clamp(4rem, 13vw, 9.2rem); font-weight:900; line-height:1; letter-spacing:2px; color:#64748b; font-variant-numeric:tabular-nums; text-align:center; transition:color 0.15s ease;">
+          --.- <span style="font-size:0.4em; opacity:0.85;">cm</span>
+        </div>
+        <div id="cliffSubRank" style="font-size:clamp(1.1rem, 2.8vw, 2rem); font-weight:800; color:var(--gold); margin-top:4px; min-height:1.3em; letter-spacing:3px; text-align:center;"></div>
+        <div style="position:absolute; right:8px; top:0; font-family:'Share Tech Mono', monospace; font-size:clamp(0.9rem, 1.9vw, 1.2rem); color:var(--muted); font-weight:700;">
+          🏆 <strong id="cliffBestDisplay" style="color:var(--cyan);">--</strong>
+        </div>
       </div>
-      <canvas id="cliffCanvas" width="1000" height="280" style="width:100%; max-height:55vh; height:auto; background:#0b0f19; border:2px solid var(--border); border-radius:12px; box-shadow:0 10px 30px rgba(0,0,0,0.8); touch-action:none; display:block;"></canvas>
+      <canvas id="cliffCanvas" width="1000" height="280" style="width:100%; max-height:48vh; height:auto; background:#0b0f19; border:2px solid var(--border); border-radius:12px; box-shadow:0 10px 30px rgba(0,0,0,0.8); touch-action:none; display:block;"></canvas>
     </div>
 
     <!-- 定格結算資訊 -->
@@ -797,12 +801,15 @@ const char PAGE_HTML[] PROGMEM = R"rawliteral(
     resizeCanvas();
 
     function applyFont() {
+      const cliffDistEl = document.getElementById('cliffBigDist');
       FONTS.forEach(f => {
         boxTimeLord.classList.remove(f.id);
         boxSingleDigits.classList.remove(f.id);
+        if (cliffDistEl) cliffDistEl.classList.remove(f.id);
       });
       boxTimeLord.classList.add(FONTS[fontIndex].id);
       boxSingleDigits.classList.add(FONTS[fontIndex].id);
+      if (cliffDistEl) cliffDistEl.classList.add(FONTS[fontIndex].id);
       btnFont.innerText = '🔤 字體: ' + FONTS[fontIndex].name;
       localStorage.setItem('timer10s_font', fontIndex.toString());
     }
@@ -834,6 +841,7 @@ const char PAGE_HTML[] PROGMEM = R"rawliteral(
       const m = MODES[mode];
       btnMode.innerHTML = '🎮 模式: ' + m.name;
       targetBanner.innerHTML = m.hint;
+      targetBanner.style.display = (mode === 4) ? 'none' : '';
       drawerTitle.innerText = m.lbTitle;
 
       const resultOverlay = document.querySelector('.result-overlay');
@@ -1183,6 +1191,7 @@ const char PAGE_HTML[] PROGMEM = R"rawliteral(
 
     // 狀態機處理：由後端事件驅動
     function applyState(data) {
+      if (!data || data.type === 'PING') return;
       if (audioCtx.state === 'suspended') audioCtx.resume();
 
       if (data.mode !== undefined && data.mode !== currentGameMode) {
@@ -2197,8 +2206,8 @@ const char PAGE_HTML[] PROGMEM = R"rawliteral(
     // =========================================================================
     const cliffCanvas = document.getElementById('cliffCanvas');
     const cliffCtx = cliffCanvas ? cliffCanvas.getContext('2d') : null;
-    const cliffSpeedDisplay = document.getElementById('cliffSpeedDisplay');
-    const cliffStatusBanner = document.getElementById('cliffStatusBanner');
+    const cliffBigDist = document.getElementById('cliffBigDist');
+    const cliffSubRank = document.getElementById('cliffSubRank');
     const cliffBestDisplay = document.getElementById('cliffBestDisplay');
 
     let cliffLoopId = null;
@@ -2260,15 +2269,16 @@ const char PAGE_HTML[] PROGMEM = R"rawliteral(
       cliffExplosions = [];
       cliffRoadOffset = 0;
 
-      if (cliffSpeedDisplay) cliffSpeedDisplay.innerText = '0';
-      if (cliffStatusBanner) {
-        cliffStatusBanner.innerHTML = '第 1 拍起跑狂飆 · 第 2 拍死命急煞！';
-        cliffStatusBanner.style.color = 'var(--text)';
+      if (cliffBigDist) {
+        cliffBigDist.innerHTML = '--.- <span style="font-size:0.4em; opacity:0.85;">cm</span>';
+        cliffBigDist.style.color = '#64748b';
+        cliffBigDist.style.textShadow = 'none';
       }
+      if (cliffSubRank) cliffSubRank.innerText = '';
       updateCliffBestDisplay();
 
       bottomHint.className = 'bottom-hint';
-      bottomHint.innerHTML = '<span>🏎️ 拍擊大按鈕油門一拜狂飆！</span>';
+      bottomHint.innerHTML = '<span>🏎️ 拍擊按鈕起跑</span>';
 
       drawCliffScene();
     }
@@ -2292,11 +2302,9 @@ const char PAGE_HTML[] PROGMEM = R"rawliteral(
 
       cliffState = 'ACCEL';
 
-      if (cliffStatusBanner) {
-        cliffStatusBanner.innerHTML = '<span style="color:var(--gold);">⚡ 油門全開狂飆中！看準距離拍擊急煞！</span>';
-      }
+      if (cliffSubRank) cliffSubRank.innerText = '';
       bottomHint.className = 'bottom-hint';
-      bottomHint.innerHTML = '<span>⚠️ 萬丈懸崖逼近！快看準時機死命踩煞車！！</span>';
+      bottomHint.innerHTML = '<span>⚠️ 拍擊按鈕急煞！</span>';
 
       playTone(320, 'sawtooth', 0.15, 0.4);
       setTimeout(() => playTone(540, 'sawtooth', 0.2, 0.4), 100);
@@ -2313,11 +2321,8 @@ const char PAGE_HTML[] PROGMEM = R"rawliteral(
 
       cliffState = 'BRAKING';
 
-      if (cliffStatusBanner) {
-        cliffStatusBanner.innerHTML = '<span style="color:var(--cyan);">💨 緊急死踩煞車中！！輪胎尖叫滑行！！</span>';
-      }
       bottomHint.className = 'bottom-hint';
-      bottomHint.innerHTML = '<span>💨 煞車死咬！祈禱在懸崖前停住！</span>';
+      bottomHint.innerHTML = '<span>💨 煞車滑行中...</span>';
 
       // 尖銳刺耳輪胎摩擦音效
       playTone(1800, 'square', 0.12, 0.5);
@@ -2464,18 +2469,18 @@ const char PAGE_HTML[] PROGMEM = R"rawliteral(
               car.teeter = car.teeter || 1;
             }
 
-            let rank = '膽小烏龜 (CHICKEN)';
+            let rank = '膽小烏龜';
             const numDist = parseFloat(distCm);
             if (distCm === '0.0') {
-              rank = '封神之境 0.0cm (ABSOLUTE ZERO!)';
+              rank = '👑 封神之境';
             } else if (numDist <= 1.5) {
-              rank = '神之腳步 (GODLIKE!)';
+              rank = '🔥 神之腳步';
             } else if (numDist <= 5.0) {
-              rank = '亡命車神 (MASTER)';
+              rank = '⚡ 亡命車神';
             } else if (numDist <= 20.0) {
-              rank = '頂級老司機 (PRO)';
+              rank = '🏎️ 頂級老司機';
             } else if (numDist <= 50.0) {
-              rank = '安全駕駛 (SAFE)';
+              rank = '安全駕駛';
             }
             car.finalRank = rank;
 
@@ -2492,11 +2497,18 @@ const char PAGE_HTML[] PROGMEM = R"rawliteral(
 
             addRecord(4, distCm, 'SAFE', rank);
 
-            if (cliffStatusBanner) {
-              cliffStatusBanner.innerHTML = `<span style="color:${distCm === '0.0' ? 'var(--gold)' : 'var(--green)'};">🏆 成功勒馬！離懸崖 <strong>${distCm} cm</strong>！</span>`;
+            if (cliffBigDist) {
+              const isEpic = (distCm === '0.0' || numDist <= 5.0);
+              cliffBigDist.innerHTML = `${distCm} <span style="font-size:0.4em; opacity:0.9;">cm</span>`;
+              cliffBigDist.style.color = isEpic ? '#ffb703' : '#00ff87';
+              cliffBigDist.style.textShadow = isEpic ? '0 0 36px rgba(255,183,3,0.75)' : '0 0 30px rgba(0,255,135,0.6)';
+            }
+            if (cliffSubRank) {
+              cliffSubRank.innerText = rank;
+              cliffSubRank.style.color = (distCm === '0.0' || numDist <= 5.0) ? '#ffb703' : '#00f2fe';
             }
             bottomHint.className = 'bottom-hint wait-reset';
-            bottomHint.innerHTML = `<span>🏆 煞車成功 (${distCm} cm / ${rank})！拍擊按鈕重回起跑線！</span>`;
+            bottomHint.innerHTML = '<span>拍擊按鈕再來一局</span>';
           } else {
             // 前輪滑出懸崖，整車失去重心墜入深淵！
             cliffState = 'FALLING';
@@ -2516,7 +2528,7 @@ const char PAGE_HTML[] PROGMEM = R"rawliteral(
           cliffResetTime = performance.now();
           car.isBusted = true;
           car.finalDistCm = 0;
-          car.finalRank = '粉身碎骨 (WASTED)';
+          car.finalRank = '墜崖 OUT';
 
           spawnExplosion(Math.min(960, car.x + 20), 250);
           playTone(90, 'sawtooth', 0.4, 0.7);
@@ -2524,19 +2536,30 @@ const char PAGE_HTML[] PROGMEM = R"rawliteral(
           document.body.classList.add('screen-shake');
           setTimeout(() => document.body.classList.remove('screen-shake'), 450);
 
-          addRecord(4, 0, 'BUSTED', '粉身碎骨');
+          addRecord(4, 0, 'BUSTED', '墜崖 OUT');
 
-          if (cliffStatusBanner) {
-            cliffStatusBanner.innerHTML = '<span style="color:var(--red);">💥 WASTED！墜崖粉身碎骨！(0 分)</span>';
+          if (cliffBigDist) {
+            cliffBigDist.innerHTML = '墜崖 OUT';
+            cliffBigDist.style.color = '#ff0055';
+            cliffBigDist.style.textShadow = '0 0 36px rgba(255,0,85,0.75)';
           }
+          if (cliffSubRank) cliffSubRank.innerText = '';
           bottomHint.className = 'bottom-hint wait-reset';
-          bottomHint.innerHTML = '<span>💥 墜崖粉身碎骨！拍擊按鈕重回起跑線！</span>';
+          bottomHint.innerHTML = '<span>拍擊按鈕重回起點</span>';
         }
       }
 
-      // 更新車速 HUD
-      if (cliffSpeedDisplay) {
-        cliffSpeedDisplay.innerText = Math.round(car.speed * 26);
+      // 即時更新巨型剩餘距離數字 (衝刺與急煞過程中即時跳動)
+      if (cliffBigDist && (cliffState === 'ACCEL' || cliffState === 'BRAKING')) {
+        const livePx = Math.max(0, CLIFF_EDGE_X - (car.x + car.w));
+        const liveCm = (livePx * 0.18).toFixed(1);
+        cliffBigDist.innerHTML = `${liveCm} <span style="font-size:0.4em; opacity:0.85;">cm</span>`;
+        cliffBigDist.style.color = (cliffState === 'BRAKING') ? '#00f2fe' : '#f0f4fc';
+        cliffBigDist.style.textShadow = (cliffState === 'BRAKING') ? '0 0 24px rgba(0,242,254,0.55)' : 'none';
+      } else if (cliffBigDist && cliffState === 'FALLING') {
+        cliffBigDist.innerHTML = '0.0 <span style="font-size:0.4em; opacity:0.85;">cm</span>';
+        cliffBigDist.style.color = '#ff0055';
+        cliffBigDist.style.textShadow = '0 0 24px rgba(255,0,85,0.6)';
       }
 
       // 更新煙霧與排氣粒子
@@ -2827,64 +2850,54 @@ const char PAGE_HTML[] PROGMEM = R"rawliteral(
         cliffCtx.arc(e.x, e.y, e.r * (1 - e.life / e.maxLife), 0, Math.PI * 2);
         cliffCtx.fill();
       });
-
-      // 8. 結算成績大卡牌 HUD (置中於 1000px 寬度)
-      if (cliffState === 'STOPPED') {
-        cliffCtx.save();
-        if (!car.isBusted) {
-          // 🏆 煞車成功！
-          cliffCtx.fillStyle = 'rgba(15, 23, 42, 0.92)';
-          cliffCtx.fillRect(240, 45, 520, 115);
-          cliffCtx.strokeStyle = (car.finalDistCm === '0.0' || parseFloat(car.finalDistCm) <= 1.5) ? 'var(--gold)' : 'var(--cyan)';
-          cliffCtx.lineWidth = 2.5;
-          cliffCtx.strokeRect(240, 45, 520, 115);
-
-          cliffCtx.fillStyle = (car.finalDistCm === '0.0' || parseFloat(car.finalDistCm) <= 1.5) ? 'var(--gold)' : 'var(--cyan)';
-          cliffCtx.font = 'bold 24px "Orbitron", monospace';
-          cliffCtx.textAlign = 'center';
-          cliffCtx.fillText(`距離崖邊: ${car.finalDistCm} cm`, 500, 85);
-
-          cliffCtx.fillStyle = 'var(--text)';
-          cliffCtx.font = 'bold 16px "Chakra Petch", sans-serif';
-          cliffCtx.fillText(`榮譽稱號: ${car.finalRank}`, 500, 115);
-
-          cliffCtx.fillStyle = 'var(--muted)';
-          cliffCtx.font = '13px sans-serif';
-          cliffCtx.fillText('拍擊實體大按鈕 或 點擊螢幕 重回起點！', 500, 140);
-        } else {
-          // 💥 墜崖粉碎！
-          cliffCtx.fillStyle = 'rgba(30, 10, 15, 0.94)';
-          cliffCtx.fillRect(240, 45, 520, 115);
-          cliffCtx.strokeStyle = 'var(--red)';
-          cliffCtx.lineWidth = 2.5;
-          cliffCtx.strokeRect(240, 45, 520, 115);
-
-          cliffCtx.fillStyle = 'var(--red)';
-          cliffCtx.font = 'bold 28px "Orbitron", monospace';
-          cliffCtx.textAlign = 'center';
-          cliffCtx.fillText('W A S T E D', 500, 85);
-
-          cliffCtx.fillStyle = '#fca5a5';
-          cliffCtx.font = 'bold 16px "Chakra Petch", sans-serif';
-          cliffCtx.fillText('💥 直墜萬丈深淵！粉身碎骨 (0 分)', 500, 115);
-
-          cliffCtx.fillStyle = 'var(--muted)';
-          cliffCtx.font = '13px sans-serif';
-          cliffCtx.fillText('拍擊實體大按鈕 重新挑戰！', 500, 140);
-        }
-        cliffCtx.restore();
-      }
     }
+
+    let sseSource = null;
+    let sseReconnectTimer = null;
+    let lastSseActivity = Date.now();
 
     function setupSSE() {
-      const evt = new EventSource('/events');
-      evt.onmessage = function(e) {
+      if (sseReconnectTimer) {
+        clearTimeout(sseReconnectTimer);
+        sseReconnectTimer = null;
+      }
+      if (sseSource) {
+        try { sseSource.close(); } catch(e) {}
+        sseSource = null;
+      }
+      sseSource = new EventSource('/events');
+      sseSource.onopen = function() {
+        lastSseActivity = Date.now();
+      };
+      sseSource.onmessage = function(e) {
+        lastSseActivity = Date.now();
         try { applyState(JSON.parse(e.data)); } catch(err){}
       };
-      evt.onerror = function() {
-        setTimeout(setupSSE, 2000);
+      sseSource.onerror = function() {
+        if (sseSource) {
+          try { sseSource.close(); } catch(e) {}
+          sseSource = null;
+        }
+        if (!sseReconnectTimer) {
+          sseReconnectTimer = setTimeout(setupSSE, 1500);
+        }
       };
     }
+
+    // 🛡️ 靜默斷線看門狗：若裝置連外部 Wi-Fi 切換頻道造成連線假死，超過 14 秒未收到心跳自動秒連！
+    setInterval(function() {
+      if (Date.now() - lastSseActivity > 14000) {
+        lastSseActivity = Date.now();
+        setupSSE();
+      }
+    }, 5000);
+
+    // 切回瀏覽器分頁時立即檢查 SSE 活性
+    document.addEventListener('visibilitychange', function() {
+      if (!document.hidden && (Date.now() - lastSseActivity > 8000 || !sseSource || sseSource.readyState === 2)) {
+        setupSSE();
+      }
+    });
 
     window.onload = function() {
       applyFont();
