@@ -139,6 +139,7 @@ unsigned long lastSsePingMs = 0;
 unsigned long wifiConnectStartTime = 0;
 bool wifiAttempting = false;
 bool wifiTimedOut = false;
+IPAddress lastMdnsStaIp(0, 0, 0, 0);
 
 void loadWifiFromEEPROM() {
   EEPROM.begin(sizeof(WifiStorage));
@@ -659,6 +660,8 @@ void handleWifiConnect() {
 
   Serial.printf("[WIFI] 收到連線要求: SSID=%s\n", ssid.c_str());
   saveWifiToEEPROM(ssid, pass);
+  WiFi.disconnect(false); // 先乾淨斷開舊外部 Wi-Fi，避免殘留 WL_CONNECTED 誤判
+  lastMdnsStaIp = IPAddress(0, 0, 0, 0);
   WiFi.begin(ssid.c_str(), pass.c_str());
 
   wifiConnectStartTime = millis();
@@ -852,12 +855,28 @@ void loop() {
       wifiAttempting = false;
       Serial.printf("[WIFI] 成功連線外部 Wi-Fi，區網 IP: %s\n",
                     WiFi.localIP().toString().c_str());
-    } else if (now - wifiConnectStartTime >= 7000) {
+    } else if (now - wifiConnectStartTime >= 10000) {
       wifiTimedOut = true;
       wifiAttempting = false;
       WiFi.disconnect(false);
       Serial.println("[WIFI] 外部 Wi-Fi 連線逾時 "
                      "(非原本環境)，已停止後台搜尋以鎖定本機熱點穩定！");
+    }
+  }
+
+  // 🌐 每當成功連上外部 Wi-Fi 或取得新區網 IP 時，立即重啟並重新廣播 mDNS，確保
+  // http://timer10s.local/ 秒速生效！
+  if (WiFi.status() == WL_CONNECTED) {
+    IPAddress curIp = WiFi.localIP();
+    if (curIp != IPAddress(0, 0, 0, 0) && curIp != lastMdnsStaIp) {
+      lastMdnsStaIp = curIp;
+      MDNS.end();
+      if (MDNS.begin("timer10s")) {
+        MDNS.addService("http", "tcp", 80);
+        Serial.printf(
+            "[mDNS] 已於新區網 (%s) 重新廣播: http://timer10s.local/\n",
+            curIp.toString().c_str());
+      }
     }
   }
 
