@@ -702,7 +702,10 @@ void performCloudOTA(const String &url) {
   delay(35);
   playBlockingTone(2000, 140);
 
-  // 2. 若外部 Wi-Fi 尚未連上，嘗試用 EEPROM 記憶補連最多 10 秒
+  // 2. 關閉 Wi-Fi 省電休眠，確保 HTTPS 高速穩定不斷流！
+  WiFi.setSleepMode(WIFI_NONE_SLEEP);
+
+  // 若外部 Wi-Fi 尚未連上，嘗試用 EEPROM 記憶補連最多 15 秒
   if (WiFi.status() != WL_CONNECTED) {
     WifiStorage cfg;
     EEPROM.get(0, cfg);
@@ -712,7 +715,7 @@ void performCloudOTA(const String &url) {
       WiFi.begin(cfg.ssid, cfg.pass);
       unsigned long waitStart = millis();
       bool blink = false;
-      while (WiFi.status() != WL_CONNECTED && millis() - waitStart < 10000) {
+      while (WiFi.status() != WL_CONNECTED && millis() - waitStart < 15000) {
         blink = !blink;
         setLeds(blink);
         delay(200);
@@ -723,17 +726,18 @@ void performCloudOTA(const String &url) {
 
   if (WiFi.status() != WL_CONNECTED) {
     Serial.println("[CLOUD-OTA] ❌ 無法連上外部 Wi-Fi，取消更新！");
-    for (int i = 0; i < 3; i++) {
+    // ❌ Wi-Fi 未連線專屬音效：2 聲短低音「嘟-嘟」（與下載失敗區分！）
+    for (int i = 0; i < 2; i++) {
       setLeds(true);
-      playBlockingTone(280, 160);
+      playBlockingTone(250, 140);
       setLeds(false);
-      delay(80);
+      delay(90);
     }
     return;
   }
 
-  // 3. 騰出最大 RAM 供 BearSSL HTTPS 下載 (先關閉 SSE / DNS / mDNS / SoftAP)
-  // 💡 進入連線階段：按鈕燈「恆亮」，明確告知已開始連線 GitHub 伺服器
+  // 3. 釋放背景連線 RAM（不切換 WiFi.mode 以免把剛連好的外部 STA 踢斷！）
+  // 💡 進入連線階段：按鈕燈「恆亮」，明確告知已連上 Wi-Fi、正在連線 GitHub
   setLeds(true);
   for (int i = 0; i < MAX_SSE_CLIENTS; i++) {
     if (sseClients[i])
@@ -741,15 +745,13 @@ void performCloudOTA(const String &url) {
   }
   dnsServer.stop();
   MDNS.end();
-  WiFi.softAPdisconnect(true);
-  WiFi.mode(WIFI_STA);
-  delay(150);
-  Serial.printf("[CLOUD-OTA] 釋放記憶體完成，可用 Heap: %u bytes\n",
-                ESP.getFreeHeap());
+  delay(100);
+  Serial.printf("[CLOUD-OTA] 釋放記憶體完成，IP: %s, 可用 Heap: %u bytes\n",
+                WiFi.localIP().toString().c_str(), ESP.getFreeHeap());
 
-  // 4. 設定進度燈號與完成音效回呼
-  // 💡 真正開始下載寫入 Flash 時：每 80ms 翻轉一次 (每秒約閃 6
-  // 次俐落極速急閃，一眼就知道正在燒錄！)
+  // 4. 設定進度燈號、25秒長逾時與四音凱旋成功音效
+  // 💡 真正開始下載寫入 Flash 時：每 80ms 翻轉一次 (每秒約閃 6 次俐落極速急閃)
+  ESPhttpUpdate.setClientTimeout(25000); // 放寬至 25 秒，杜絕慢速 Wi-Fi 握手超時！
   ESPhttpUpdate.rebootOnUpdate(true);
   ESPhttpUpdate.setFollowRedirects(HTTPC_STRICT_FOLLOW_REDIRECTS);
   ESPhttpUpdate.onProgress([](int cur, int total) {
@@ -776,58 +778,67 @@ void performCloudOTA(const String &url) {
     digitalWrite(PIN_LED_EXT, LOW);
   });
 
-  // 5. 開始下載並寫入 Flash
-  t_httpUpdate_return ret;
-  if (url.startsWith("https://")) {
-    WiFiClientSecure secureClient;
-    secureClient.setInsecure();
-    String host = extractHostFromUrl(url);
-    if (WiFiClientSecure::probeMaxFragmentLength(host, 443, 2048)) {
-      secureClient.setBufferSizes(2048, 512);
-    } else if (WiFiClientSecure::probeMaxFragmentLength(host, 443, 4096)) {
-      secureClient.setBufferSizes(4096, 512);
-    } else {
-      secureClient.setBufferSizes(16384, 512);
+  // 5. 開始下載並寫入 Flash（移除會拖慢且切碎記憶體的 probeMaxFragmentLength，改為直連 + 最多自動重試 3 次！）
+  t_httpUpdate_return ret = HTTP_UPDATE_FAILED;
+  for (int attempt = 1; attempt <= 3; attempt++) {
+    if (WiFi.status() != WL_CONNECTED) {
+      Serial.println("[CLOUD-OTA] Wi-Fi 途中斷線，中止重試。");
+      break;
     }
-    ret = ESPhttpUpdate.update(secureClient, url);
-  } else {
-    WiFiClient plainClient;
-    ret = ESPhttpUpdate.update(plainClient, url);
-  }
+    setLeds(true); // 連線中恆亮
+    Serial.printf("[CLOUD-OTA] 第 %d/3 次嘗試下載 (Heap: %u)...\n", attempt,
+                  ESP.getFreeHeap());
 
-  // 6. 若未成功重啟（代表更新失敗），發出三聲低音警告並自動恢復熱點與服務
-  switch (ret) {
-  case HTTP_UPDATE_FAILED:
-    Serial.printf("[CLOUD-OTA] ❌ 更新失敗 Error (%d): %s\n",
+    if (url.startsWith("https://")) {
+      WiFiClientSecure secureClient;
+      secureClient.setInsecure();
+      secureClient.setBufferSizes(16384, 512);
+      secureClient.setTimeout(25000);
+      ret = ESPhttpUpdate.update(secureClient, url);
+    } else {
+      WiFiClient plainClient;
+      plainClient.setTimeout(25000);
+      ret = ESPhttpUpdate.update(plainClient, url);
+    }
+
+    if (ret == HTTP_UPDATE_OK || ret == HTTP_UPDATE_NO_UPDATES) {
+      break;
+    }
+    Serial.printf("[CLOUD-OTA] 第 %d 次失敗 Error (%d): %s\n", attempt,
                   ESPhttpUpdate.getLastError(),
                   ESPhttpUpdate.getLastErrorString().c_str());
-    break;
-  case HTTP_UPDATE_NO_UPDATES:
-    Serial.println("[CLOUD-OTA] 伺服器回報無可用更新。");
-    break;
-  case HTTP_UPDATE_OK:
+    if (attempt < 3) {
+      // 重試前稍等 1.5 秒讓路由器緩衝並清理 TCP 狀態
+      for (int k = 0; k < 6; k++) {
+        setLeds(k % 2 == 0);
+        delay(250);
+        yield();
+      }
+    }
+  }
+
+  // 6. 若 3 次皆未成功重啟，發出「長低音下滑警報」並恢復 DNS/mDNS 服務
+  if (ret == HTTP_UPDATE_OK) {
     Serial.println("[CLOUD-OTA] 更新成功，正在自動重啟！");
     return;
   }
 
-  for (int i = 0; i < 3; i++) {
-    setLeds(true);
-    playBlockingTone(280, 180);
-    setLeds(false);
-    delay(90);
-  }
+  // ❌ 下載/燒錄失敗專屬音效：長低音下滑「嗡——嗚——」
+  setLeds(true);
+  playBlockingTone(420, 260);
+  setLeds(false);
+  delay(60);
+  setLeds(true);
+  playBlockingTone(220, 420);
+  setLeds(false);
 
-  // 自動恢復 SoftAP + DNS + mDNS，絕不當機！
-  WiFi.mode(WIFI_AP_STA);
-  WiFi.softAPConfig(IPAddress(192, 168, 4, 1), IPAddress(192, 168, 4, 1),
-                    IPAddress(255, 255, 255, 0));
-  WiFi.softAP(apName, "", 1);
+  // 自動恢復 DNS + mDNS，絕不當機！
   dnsServer.setErrorReplyCode(DNSReplyCode::NoError);
   dnsServer.start(DNS_PORT, "*", IPAddress(192, 168, 4, 1));
   if (MDNS.begin(mdnsHost)) {
     MDNS.addService("http", "tcp", 80);
   }
-  Serial.println("[CLOUD-OTA] 已自動恢復本機熱點與網頁服務。");
+  Serial.println("[CLOUD-OTA] 已自動恢復 DNS 與 mDNS 網頁服務。");
 }
 
 void handleCloudOTA() {
