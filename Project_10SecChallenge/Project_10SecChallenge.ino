@@ -457,6 +457,11 @@ void handleActionTrigger() {
 
 // --------------------------- Web 路由處理 ---------------------------
 void handleRoot() {
+  // 若為 Apple 系統背景網路驗證 (captive.apple.com)，回傳標準 Success 避免 iPad 誤判斷網而跳回原本 Wi-Fi
+  if (server.hostHeader().indexOf("captive.apple.com") >= 0) {
+    server.send(200, "text/html", "<HTML><HEAD><TITLE>Success</TITLE></HEAD><BODY>Success</BODY></HTML>");
+    return;
+  }
   server.send_P(200, "text/html", PAGE_HTML);
 }
 
@@ -559,6 +564,10 @@ void handleWifiConnect() {
   saveWifiToEEPROM(ssid, pass);
   WiFi.begin(ssid.c_str(), pass.c_str());
 
+  wifiConnectStartTime = millis();
+  wifiAttempting = true;
+  wifiTimedOut = false;
+
   server.send(200, "application/json", "{\"status\":\"CONNECTING\"}");
 }
 
@@ -654,33 +663,45 @@ void setup() {
   server.on("/api/wifi/connect", HTTP_POST, handleWifiConnect);
   server.on("/api/ota/cloud", HTTP_POST, handleCloudOTA);
 
-  // Captive Portal 探測端點：一律 302 重導向至首頁，不在背景 probe 吐 97KB HTML！
+  // 🛡️ iPadOS / iOS / Android / Windows 防跳走模式：
+  // 針對各系統的網路連線探測直接回傳「標準驗證成功訊號」，避免 iPad/手機因判定「無網際網路」而自動斷線跳回原本有網路的 SSID！
+  server.on("/hotspot-detect.html", HTTP_GET, []() {
+    server.send(200, "text/html", "<HTML><HEAD><TITLE>Success</TITLE></HEAD><BODY>Success</BODY></HTML>");
+  });
+  server.on("/library/test/success.html", HTTP_GET, []() {
+    server.send(200, "text/html", "<HTML><HEAD><TITLE>Success</TITLE></HEAD><BODY>Success</BODY></HTML>");
+  });
+  server.on("/success.txt", HTTP_GET, []() {
+    server.send(200, "text/plain", "success\n");
+  });
   server.on("/generate_204", HTTP_GET, []() {
-    server.sendHeader("Location", "http://192.168.4.1/", true);
-    server.send(302, "text/plain", "");
+    server.send(204, "text/plain", "");
   });
   server.on("/gen_204", HTTP_GET, []() {
-    server.sendHeader("Location", "http://192.168.4.1/", true);
-    server.send(302, "text/plain", "");
+    server.send(204, "text/plain", "");
   });
-  server.on("/fwlink", HTTP_GET, []() {
-    server.sendHeader("Location", "http://192.168.4.1/", true);
-    server.send(302, "text/plain", "");
-  });
-  server.on("/hotspot-detect.html", HTTP_GET, []() {
-    server.sendHeader("Location", "http://192.168.4.1/", true);
-    server.send(302, "text/plain", "");
+  server.on("/mobile/status.php", HTTP_GET, []() {
+    server.send(204, "text/plain", "");
   });
   server.on("/canonical.html", HTTP_GET, []() {
-    server.sendHeader("Location", "http://192.168.4.1/", true);
-    server.send(302, "text/plain", "");
+    server.send(200, "text/html", "<meta http-equiv=\"refresh\" content=\"0;url=https://support.mozilla.org/kb/captive-portal\"/>");
   });
   server.on("/ncsi.txt", HTTP_GET, []() { server.send(200, "text/plain", "Microsoft NCSI"); });
   server.on("/connecttest.txt", HTTP_GET, []() { server.send(200, "text/plain", "Microsoft Connect Test"); });
+  server.on("/fwlink", HTTP_GET, []() { server.send(200, "text/plain", "Microsoft Connect Test"); });
 
   server.onNotFound([]() {
     String uri = server.uri();
-    // 靜態資源未命中 (如 favicon.ico, .css, .js, .png, .map, /css2) 一律 404，防止反覆傳送 97KB HTML 耗盡 TCP 記憶體！
+    String host = server.hostHeader();
+    if (host.indexOf("captive.apple.com") >= 0) {
+      server.send(200, "text/html", "<HTML><HEAD><TITLE>Success</TITLE></HEAD><BODY>Success</BODY></HTML>");
+      return;
+    }
+    if (host.indexOf("connectivitycheck") >= 0 || host.indexOf("clients3.google.com") >= 0) {
+      server.send(204, "text/plain", "");
+      return;
+    }
+    // 靜態資源未命中 (如 favicon.ico, .css, .js, .png, .map, /css2) 一律 404，防止反覆傳送 110KB HTML 耗盡 TCP 記憶體！
     if (uri.endsWith(".ico") || uri.endsWith(".css") || uri.endsWith(".js") ||
         uri.endsWith(".png") || uri.endsWith(".map") || uri.endsWith(".jpg") || uri.startsWith("/css2")) {
       server.send(404, "text/plain", "Not Found");
@@ -758,9 +779,9 @@ void loop() {
     }
   }
 
-  // 懸崖勒馬模式：若狂飆超過 4.5 秒都未踩煞車，判定衝落懸崖粉身碎骨！
+  // 懸崖勒馬模式：若狂飆超過 2.8 秒都未踩煞車，判定衝落懸崖粉身碎骨！
   if (currentGameMode == MODE_CLIFF && currentState == STATE_RUNNING) {
-    if (now - startTimeMs >= 4500) {
+    if (now - startTimeMs >= 2800) {
       currentState = STATE_RESULT;
       stopTimeMs = now;
       cooldownUntilMs = now + CELEBRATE_MS;
@@ -801,8 +822,8 @@ void loop() {
       }
     }
   } else { // btnPhysState == BTN_STATE_PRESSED
-    // 👑 實體大按鈕長按 1.8 秒切換模式（僅在非競賽運行中才檢查，極速手速狂拍期間絕不干擾）
-    if (!longPressTriggered && (currentState != STATE_RUNNING) && (now - btnPressStartTime >= 1800)) {
+    // 👑 實體大按鈕長按 1.8 秒切換模式（長按 1.8 秒強制切換至下一模式並歸零，手速狂拍期間因快速放開絕不誤觸）
+    if (!longPressTriggered && (now - btnPressStartTime >= 1800)) {
       longPressTriggered = true;
       int nextMode = ((int)currentGameMode + 1) % 5;
       currentGameMode = (GameMode)nextMode;
@@ -831,6 +852,11 @@ void loop() {
         btnPhysState = BTN_STATE_RELEASED;
         btnReleaseStartTime = 0;
         longPressTriggered = false;
+
+        // 🦖 模式 3 (經典小恐龍)：實體按鍵放開時廣播 DINO_RELEASE，達成短按小跳、按住大跳！
+        if (currentGameMode == MODE_DINO) {
+          broadcastSSE("{\"type\":\"DINO_RELEASE\"}");
+        }
       }
     } else {
       btnReleaseStartTime = 0;

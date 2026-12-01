@@ -9,6 +9,9 @@ const char PAGE_HTML[] PROGMEM = R"rawliteral(
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="10秒競技場">
   <title>ArenaPod 五合一單鍵競技場</title>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@700&family=Orbitron:wght@700;900&family=Share+Tech+Mono&family=Roboto+Mono:wght@700&display=swap" media="print" onload="this.media='all'">
   <noscript><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@700&family=Orbitron:wght@700;900&family=Share+Tech+Mono&family=Roboto+Mono:wght@700&display=swap"></noscript>
@@ -824,6 +827,7 @@ const char PAGE_HTML[] PROGMEM = R"rawliteral(
     function switchUIMode(mode) {
       currentGameMode = mode;
       currentState = STATE_READY;
+      currentHits = 0;
       if (animFrameId) cancelAnimationFrame(animFrameId);
       if (dinoLoopId) cancelAnimationFrame(dinoLoopId);
 
@@ -1113,6 +1117,7 @@ const char PAGE_HTML[] PROGMEM = R"rawliteral(
         }
       } else if (currentGameMode === 3) {
         dinoJump();
+        return;
       } else if (currentGameMode === 4) {
         // 🏎️ 懸崖勒馬：起跑 250ms 內防雙擊誤急煞
         if (cliffState === 'ACCEL' && (performance.now() - cliffStartTime < 250)) {
@@ -1130,6 +1135,20 @@ const char PAGE_HTML[] PROGMEM = R"rawliteral(
         if (active && (active.tagName === 'INPUT' || active.tagName === 'TEXTAREA' || active.tagName === 'SELECT')) return;
         e.preventDefault();
         handleTapScreen();
+      }
+    });
+
+    // 🦖 放開按鍵/螢幕監聽：支援小恐龍跳低與跳高 (放開即截斷跳躍)
+    window.addEventListener('pointerup', function(e) {
+      if (currentGameMode === 3) {
+        dinoRelease();
+      }
+    });
+    window.addEventListener('keyup', function(e) {
+      if (e.code === 'Space' || e.key === ' ' || e.code === 'Enter') {
+        if (currentGameMode === 3) {
+          dinoRelease();
+        }
       }
     });
 
@@ -1179,7 +1198,7 @@ const char PAGE_HTML[] PROGMEM = R"rawliteral(
           bottomHint.className = 'bottom-hint';
           bottomHint.innerHTML = '<span>⚡ 計時狂飆中！第 2 下拍擊定格！</span>';
         } else if (currentGameMode === 1) {
-          currentHits = Math.max(currentHits, data.h || 1);
+          currentHits = (data.h !== undefined) ? data.h : 1;
           boxSingleDigits.innerText = currentHits;
           boxSingleDigits.className = 'single-huge-digits ' + FONTS[fontIndex].id + ' running';
           bottomHint.className = 'bottom-hint';
@@ -1264,7 +1283,7 @@ const char PAGE_HTML[] PROGMEM = R"rawliteral(
         }
         else if (currentGameMode === 1) {
           // 模式 1 手速結算
-          const hits = (data.hits !== undefined) ? Math.max(currentHits, data.hits) : currentHits;
+          const hits = (data.hits !== undefined) ? Math.max(currentHits, data.hits) : ((data.h !== undefined) ? Math.max(currentHits, data.h) : currentHits);
           const cps = (data.cps || (hits / 10.0)).toFixed(1);
           const rank = data.rank;
           boxSingleDigits.innerText = hits;
@@ -1341,6 +1360,11 @@ const char PAGE_HTML[] PROGMEM = R"rawliteral(
           dinoJump();
         }
       }
+      else if (data.type === 'DINO_RELEASE') {
+        if (currentGameMode === 3) {
+          dinoRelease();
+        }
+      }
       else if (data.type === 'BRAKE') {
         if (currentGameMode === 4) {
           brakeCliffGame();
@@ -1357,6 +1381,7 @@ const char PAGE_HTML[] PROGMEM = R"rawliteral(
       }
       else if (data.type === 'RESET') {
         currentState = STATE_READY;
+        currentHits = 0;
         if (animFrameId) cancelAnimationFrame(animFrameId);
         switchUIMode(currentGameMode);
       }
@@ -1702,6 +1727,7 @@ const char PAGE_HTML[] PROGMEM = R"rawliteral(
     let dinoSpeed = 3.6;       // 🐣 起跑初始速度超親民 (由易到難，讓所有人都能上手)
     let isDinoRunning = false;
     let isDinoOver = false;
+    let dinoGameOverTime = 0;
     let dinoLoopId = null;
 
     const GROUND_Y = 195;
@@ -1714,7 +1740,7 @@ const char PAGE_HTML[] PROGMEM = R"rawliteral(
       h: 47,
       vy: 0,
       gravity: 0.58,           // 輕盈自然的重力
-      jumpForce: -11.6,         // 完美蓄力滯空跳躍
+      jumpForce: -12.0,        // 完美蓄力滯空跳躍 (長按大跳)
       isGrounded: true,
       legFrame: 0,
       draw: function(ctx) {
@@ -1919,6 +1945,7 @@ const char PAGE_HTML[] PROGMEM = R"rawliteral(
     function dinoJump() {
       if (currentGameMode !== 3) return;
       if (isDinoOver || !isDinoRunning) {
+        if (isDinoOver && (performance.now() - dinoGameOverTime < 500)) return; // 死亡 500ms 內防誤觸重開
         startDinoGame();
         return;
       }
@@ -1926,6 +1953,16 @@ const char PAGE_HTML[] PROGMEM = R"rawliteral(
         dino.vy = dino.jumpForce;
         dino.isGrounded = false;
         playTone(600, 'square', 0.05, 0.3);
+      }
+    }
+
+    function dinoRelease() {
+      if (currentGameMode !== 3 || !isDinoRunning || isDinoOver) return;
+      // 🦖 可變跳躍高度機制：若小恐龍正處於急速上升階段 (vy < -4.0)，放開時截斷垂直速度
+      // 輕按 = 小跳 (跳高約 38px 快速著地，靈活閃避單棵仙人掌)
+      // 長按按住 = 大跳 (跳高達 120px 充分滯空，飛越大型連體障礙物)
+      if (dino.vy < -4.0) {
+        dino.vy = -4.0;
       }
     }
 
@@ -2051,6 +2088,7 @@ const char PAGE_HTML[] PROGMEM = R"rawliteral(
     function endDinoGame() {
       isDinoOver = true;
       isDinoRunning = false;
+      dinoGameOverTime = performance.now();
       playTone(150, 'sawtooth', 0.25, 0.5);
       setTimeout(() => playTone(90, 'sawtooth', 0.35, 0.6), 80);
       document.body.classList.add('screen-shake');
@@ -2290,11 +2328,14 @@ const char PAGE_HTML[] PROGMEM = R"rawliteral(
 
     function handleCliffTap() {
       if (currentGameMode !== 4) return;
-      if (cliffState === 'READY' || cliffState === 'STOPPED') {
+      if (cliffState === 'READY') {
         startCliffGame();
       } else if (cliffState === 'ACCEL') {
         if (performance.now() - cliffStartTime < 250) return; // 忽略過快連擊 (開跑 250ms 防線)
         brakeCliffGame();
+      } else if (cliffState === 'STOPPED') {
+        if (performance.now() - cliffResetTime < 1000) return; // 1秒慶祝與結算保護
+        initCliffGame();
       }
     }
 
@@ -2695,7 +2736,11 @@ const char PAGE_HTML[] PROGMEM = R"rawliteral(
         // 車身流線跑車底色 (火焰紅)
         cliffCtx.fillStyle = '#e11d48';
         cliffCtx.beginPath();
-        cliffCtx.roundRect(cx, cy + 8, car.w, car.h - 8, 4);
+        if (cliffCtx.roundRect) {
+          cliffCtx.roundRect(cx, cy + 8, car.w, car.h - 8, 4);
+        } else {
+          cliffCtx.rect(cx, cy + 8, car.w, car.h - 8);
+        }
         cliffCtx.fill();
 
         // 跑車駕駛座艙頂棚
