@@ -142,18 +142,22 @@ unsigned long wifiConnectStartTime = 0;
 bool wifiAttempting = false;
 bool wifiTimedOut = false;
 IPAddress lastMdnsStaIp(0, 0, 0, 0);
+String savedWifiSsid = "";
+String lastOtaError = "尚無紀錄";
 
 void loadWifiFromEEPROM() {
   EEPROM.begin(sizeof(WifiStorage));
   WifiStorage cfg;
   EEPROM.get(0, cfg);
   if (cfg.magic == EEPROM_MAGIC && strlen(cfg.ssid) > 0) {
+    savedWifiSsid = String(cfg.ssid);
     Serial.printf("[EEPROM] 讀取到已儲存的 Wi-Fi 設定: SSID=%s\n", cfg.ssid);
     WiFi.begin(cfg.ssid, cfg.pass);
     wifiConnectStartTime = millis();
     wifiAttempting = true;
     wifiTimedOut = false;
   } else {
+    savedWifiSsid = "";
     Serial.println(
         "[EEPROM] 尚無儲存的外部 Wi-Fi 紀錄，專注本機 SoftAP 模式。");
     wifiAttempting = false;
@@ -170,6 +174,7 @@ void saveWifiToEEPROM(const String &ssid, const String &pass) {
 
   EEPROM.put(0, cfg);
   EEPROM.commit();
+  savedWifiSsid = ssid;
   Serial.printf(
       "[EEPROM] 已成功將 Wi-Fi: %s 永久寫入 EEPROM (重新燒錄依然保留)！\n",
       cfg.ssid);
@@ -619,6 +624,12 @@ void handleSSE() {
 
 // --------------------------- Wi-Fi 管理 API ---------------------------
 void handleWifiStatus() {
+  String safeOtaErr = lastOtaError;
+  safeOtaErr.replace("\"", "'");
+  safeOtaErr.replace("\\", "/");
+  String safeSavedSsid = savedWifiSsid;
+  safeSavedSsid.replace("\"", "'");
+
   String json = "{";
   json += "\"connected\":" +
           String(WiFi.status() == WL_CONNECTED ? "true" : "false") + ",";
@@ -632,7 +643,14 @@ void handleWifiStatus() {
   json += "\"ap_ip\":\"" + WiFi.softAPIP().toString() + "\",";
   json += "\"ap_name\":\"" + String(apName) + "\",";
   json += "\"chip_id\":\"" + String(chipIdHex) + "\",";
-  json += "\"mdns\":\"" + String(mdnsHost) + ".local\"";
+  json += "\"mdns\":\"" + String(mdnsHost) + ".local\",";
+  json += "\"flash_kb\":" + String(ESP.getFlashChipRealSize() / 1024) + ",";
+  json += "\"sketch_kb\":" + String(ESP.getSketchSize() / 1024) + ",";
+  json += "\"free_sketch_kb\":" + String(ESP.getFreeSketchSpace() / 1024) + ",";
+  json += "\"heap\":" + String(ESP.getFreeHeap()) + ",";
+  json += "\"max_blk\":" + String(ESP.getMaxFreeBlockSize()) + ",";
+  json += "\"saved_ssid\":\"" + safeSavedSsid + "\",";
+  json += "\"last_ota_err\":\"" + safeOtaErr + "\"";
   json += "}";
   server.send(200, "application/json", json);
 }
@@ -694,6 +712,7 @@ String extractHostFromUrl(const String &url) {
 
 void performCloudOTA(const String &url) {
   Serial.printf("[CLOUD-OTA] 🚀 啟動雲端 OTA 一鍵更新: %s\n", url.c_str());
+  lastOtaError = "準備更新中...";
 
   // 1. 三連升調啟動音效（聽到後即可放開按鈕！）
   playBlockingTone(1000, 90);
@@ -725,7 +744,12 @@ void performCloudOTA(const String &url) {
   }
 
   if (WiFi.status() != WL_CONNECTED) {
-    Serial.println("[CLOUD-OTA] ❌ 無法連上外部 Wi-Fi，取消更新！");
+    if (savedWifiSsid.length() == 0) {
+      lastOtaError = "未設定外部 Wi-Fi (EEPROM 空白)";
+    } else {
+      lastOtaError = "連不上 Wi-Fi (" + savedWifiSsid + ") st=" + String(WiFi.status());
+    }
+    Serial.printf("[CLOUD-OTA] ❌ %s\n", lastOtaError.c_str());
     // ❌ Wi-Fi 未連線專屬音效：2 聲短低音「嘟-嘟」（與下載失敗區分！）
     for (int i = 0; i < 2; i++) {
       setLeds(true);
@@ -782,12 +806,15 @@ void performCloudOTA(const String &url) {
   t_httpUpdate_return ret = HTTP_UPDATE_FAILED;
   for (int attempt = 1; attempt <= 3; attempt++) {
     if (WiFi.status() != WL_CONNECTED) {
+      lastOtaError = "下載途中 Wi-Fi 斷線 (st=" + String(WiFi.status()) + ")";
       Serial.println("[CLOUD-OTA] Wi-Fi 途中斷線，中止重試。");
       break;
     }
     setLeds(true); // 連線中恆亮
-    Serial.printf("[CLOUD-OTA] 第 %d/3 次嘗試下載 (Heap: %u)...\n", attempt,
-                  ESP.getFreeHeap());
+    uint32_t heapBefore = ESP.getFreeHeap();
+    uint32_t blkBefore = ESP.getMaxFreeBlockSize();
+    Serial.printf("[CLOUD-OTA] 第 %d/3 次嘗試下載 (Heap: %u, MaxBlk: %u)...\n",
+                  attempt, heapBefore, blkBefore);
 
     if (url.startsWith("https://")) {
       WiFiClientSecure secureClient;
@@ -802,11 +829,17 @@ void performCloudOTA(const String &url) {
     }
 
     if (ret == HTTP_UPDATE_OK || ret == HTTP_UPDATE_NO_UPDATES) {
+      lastOtaError = "更新成功";
       break;
     }
-    Serial.printf("[CLOUD-OTA] 第 %d 次失敗 Error (%d): %s\n", attempt,
-                  ESPhttpUpdate.getLastError(),
-                  ESPhttpUpdate.getLastErrorString().c_str());
+    int errCode = ESPhttpUpdate.getLastError();
+    String errStr = ESPhttpUpdate.getLastErrorString();
+    lastOtaError = "Err(" + String(errCode) + ") " + errStr +
+                   " [Heap:" + String(heapBefore / 1024) + "K Blk:" +
+                   String(blkBefore / 1024) + "K RSSI:" + String(WiFi.RSSI()) +
+                   "]";
+    Serial.printf("[CLOUD-OTA] 第 %d 次失敗: %s\n", attempt,
+                  lastOtaError.c_str());
     if (attempt < 3) {
       // 重試前稍等 1.5 秒讓路由器緩衝並清理 TCP 狀態
       for (int k = 0; k < 6; k++) {

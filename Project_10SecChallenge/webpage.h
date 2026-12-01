@@ -13,8 +13,8 @@ const char PAGE_HTML[] PROGMEM = R"rawliteral(
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <meta name="apple-mobile-web-app-title" content="10秒競技場">
   <title>ArenaPod 五合一單鍵競技場</title>
-  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@700&family=Orbitron:wght@700;900&family=Share+Tech+Mono&family=Roboto+Mono:wght@700&display=swap" media="print" onload="this.media='all'">
-  <noscript><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@700&family=Orbitron:wght@700;900&family=Share+Tech+Mono&family=Roboto+Mono:wght@700&display=swap"></noscript>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Orbitron:wght@700;900&display=swap" media="print" onload="this.media='all'">
+  <noscript><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Orbitron:wght@700;900&display=swap"></noscript>
   <style>
     :root {
       --bg: #050811;
@@ -226,7 +226,7 @@ const char PAGE_HTML[] PROGMEM = R"rawliteral(
     }
 
     .target-banner {
-      font-family: 'Chakra Petch', sans-serif;
+      font-family: 'Orbitron', sans-serif;
       font-size: clamp(0.95rem, 2.3vw, 1.6rem);
       letter-spacing: 2px;
       color: var(--muted);
@@ -294,11 +294,8 @@ const char PAGE_HTML[] PROGMEM = R"rawliteral(
       transform: scale(1.06) translateZ(0);
     }
 
-    /* 4 款零震動字體樣式 */
-    .font-sci-fi { font-family: 'Orbitron', 'Chakra Petch', 'Trebuchet MS', sans-serif; letter-spacing: 0.02em; }
-    .font-impact { font-family: 'Impact', 'Arial Black', sans-serif; letter-spacing: 0.04em; }
-    .font-7seg   { font-family: 'Share Tech Mono', 'Courier New', monospace; letter-spacing: 0.05em; }
-    .font-modern { font-family: 'Roboto Mono', 'SF Pro Mono', 'Consolas', monospace; letter-spacing: 0.03em; }
+    /* 賽博科技單一字體樣式 */
+    .font-sci-fi { font-family: 'Orbitron', 'Trebuchet MS', sans-serif; letter-spacing: 0.02em; }
 
     .idle { color: #64748b !important; text-shadow: none !important; }
     .running { color: var(--cyan); text-shadow: 0 0 50px rgba(0, 242, 254, 0.7); }
@@ -478,9 +475,6 @@ const char PAGE_HTML[] PROGMEM = R"rawliteral(
       </button>
       <button class="pill-btn btn-fs" id="btnFullscreen" onclick="toggleFullscreen()">
         ⛶ 全螢幕
-      </button>
-      <button class="pill-btn btn-font" id="btnFont" onclick="cycleFont()" title="切換字體樣式">
-        🔤 字體: 賽博科技
       </button>
     </div>
     <div class="toolbar-right">
@@ -762,14 +756,6 @@ const char PAGE_HTML[] PROGMEM = R"rawliteral(
       }
     }
 
-    const FONTS = [
-      { id: 'font-sci-fi', name: '賽博科技' },
-      { id: 'font-impact', name: '競技粗體' },
-      { id: 'font-7seg',   name: '電子晶片' },
-      { id: 'font-modern', name: '極簡等寬' }
-    ];
-    let fontIndex = parseInt(localStorage.getItem('timer10s_font') || '0', 10);
-
     const btnMode = document.getElementById('btnMode');
     const targetBanner = document.getElementById('targetBanner');
     const boxTimeLord = document.getElementById('boxTimeLord');
@@ -785,7 +771,6 @@ const char PAGE_HTML[] PROGMEM = R"rawliteral(
     const rankTag = document.getElementById('rankTag');
     const bottomHint = document.getElementById('bottomHint');
     const btnFullscreen = document.getElementById('btnFullscreen');
-    const btnFont = document.getElementById('btnFont');
     const btnWifi = document.getElementById('btnWifi');
     const haloLayer = document.getElementById('haloLayer');
     const recordsDrawer = document.getElementById('recordsDrawer');
@@ -801,24 +786,6 @@ const char PAGE_HTML[] PROGMEM = R"rawliteral(
     }
     window.addEventListener('resize', resizeCanvas);
     resizeCanvas();
-
-    function applyFont() {
-      const cliffDistEl = document.getElementById('cliffBigDist');
-      FONTS.forEach(f => {
-        boxTimeLord.classList.remove(f.id);
-        boxSingleDigits.classList.remove(f.id);
-        if (cliffDistEl) cliffDistEl.classList.remove(f.id);
-      });
-      boxTimeLord.classList.add(FONTS[fontIndex].id);
-      boxSingleDigits.classList.add(FONTS[fontIndex].id);
-      if (cliffDistEl) cliffDistEl.classList.add(FONTS[fontIndex].id);
-      btnFont.innerText = '🔤 字體: ' + FONTS[fontIndex].name;
-      localStorage.setItem('timer10s_font', fontIndex.toString());
-    }
-    function cycleFont() {
-      fontIndex = (fontIndex + 1) % FONTS.length;
-      applyFont();
-    }
 
     // 輪流切換 5 種遊戲模式 (需主控權限)
     function cycleGameMode() {
@@ -857,7 +824,7 @@ const char PAGE_HTML[] PROGMEM = R"rawliteral(
         if (boxCliff) boxCliff.style.display = 'none';
         resultOverlay.style.display = 'flex';
         updateDigitSlots(0);
-        boxTimeLord.className = 'giant-digits ' + FONTS[fontIndex].id + ' idle';
+        boxTimeLord.className = 'giant-digits font-sci-fi idle';
       } else if (mode === 1 || mode === 2) {
         // 模式 1 / 2：單一超巨大字體
         boxTimeLord.style.display = 'none';
@@ -865,7 +832,7 @@ const char PAGE_HTML[] PROGMEM = R"rawliteral(
         boxDino.style.display = 'none';
         if (boxCliff) boxCliff.style.display = 'none';
         resultOverlay.style.display = 'flex';
-        boxSingleDigits.className = 'single-huge-digits ' + FONTS[fontIndex].id + ' idle';
+        boxSingleDigits.className = 'single-huge-digits font-sci-fi idle';
 
         if (mode === 1) boxSingleDigits.innerText = '0';
         else if (mode === 2) boxSingleDigits.innerText = '--.---';
@@ -1109,7 +1076,7 @@ const char PAGE_HTML[] PROGMEM = R"rawliteral(
           localStartTime = performance.now();
           currentHits = 1;
           boxSingleDigits.innerText = currentHits;
-          boxSingleDigits.className = 'single-huge-digits ' + FONTS[fontIndex].id + ' running';
+          boxSingleDigits.className = 'single-huge-digits font-sci-fi running';
           bottomHint.className = 'bottom-hint';
           bottomHint.innerHTML = '<span>⚡ 倒數 10 秒！火速狂拍按鍵！！！</span>';
           runLocalClock();
@@ -1205,19 +1172,19 @@ const char PAGE_HTML[] PROGMEM = R"rawliteral(
         localStartTime = performance.now();
 
         if (currentGameMode === 0) {
-          boxTimeLord.className = 'giant-digits ' + FONTS[fontIndex].id + ' running';
+          boxTimeLord.className = 'giant-digits font-sci-fi running';
           bottomHint.className = 'bottom-hint';
           bottomHint.innerHTML = '<span>⚡ 計時狂飆中！第 2 下拍擊定格！</span>';
         } else if (currentGameMode === 1) {
           currentHits = (data.h !== undefined) ? data.h : 1;
           boxSingleDigits.innerText = currentHits;
-          boxSingleDigits.className = 'single-huge-digits ' + FONTS[fontIndex].id + ' running';
+          boxSingleDigits.className = 'single-huge-digits font-sci-fi running';
           bottomHint.className = 'bottom-hint';
           bottomHint.innerHTML = '<span>⚡ 倒數 10 秒！火速狂拍按鍵！！！</span>';
         } else if (currentGameMode === 2) {
           // 閃電對決進入屏息等待
           boxSingleDigits.innerText = 'WAIT...';
-          boxSingleDigits.className = 'single-huge-digits ' + FONTS[fontIndex].id + ' warning';
+          boxSingleDigits.className = 'single-huge-digits font-sci-fi warning';
           targetBanner.innerHTML = '⚠️ 屏息凝神... <strong>搶拍偷跑直接出局！</strong>';
           bottomHint.className = 'bottom-hint locked';
           bottomHint.innerHTML = '<span>⚠️ 等待綠光信號，千萬別搶拍！</span>';
@@ -1240,7 +1207,7 @@ const char PAGE_HTML[] PROGMEM = R"rawliteral(
         // 模式 2 綠光信號暴閃！BANG!
         signalStartTime = performance.now();
         boxSingleDigits.classList.add('signaled');
-        boxSingleDigits.className = 'single-huge-digits ' + FONTS[fontIndex].id + ' perfect';
+        boxSingleDigits.className = 'single-huge-digits font-sci-fi perfect';
         targetBanner.innerHTML = '⚡⚡ <strong>拔槍！BANG！火速拍擊！</strong> ⚡⚡';
         haloLayer.className = 'celebration-halo halo-bang';
         playTone(1800, 'square', 0.15, 0.6);
@@ -1271,7 +1238,7 @@ const char PAGE_HTML[] PROGMEM = R"rawliteral(
           if (delta === 0) {
             deltaDisplay.innerText = '±0.000s 完美命中！';
             deltaDisplay.className = 'delta-display delta-zero';
-            boxTimeLord.className = 'giant-digits ' + FONTS[fontIndex].id + ' perfect';
+            boxTimeLord.className = 'giant-digits font-sci-fi perfect';
             rankTag.className = 'rank-tag perfect';
             haloLayer.classList.add('halo-perfect');
             document.body.classList.add('screen-shake');
@@ -1283,7 +1250,7 @@ const char PAGE_HTML[] PROGMEM = R"rawliteral(
             const sign = delta < 0 ? '-' : '+';
             deltaDisplay.innerText = `${sign}${deltaSec}s (${delta < 0 ? '快了' : '慢了'})`;
             deltaDisplay.className = absDelta <= 50 ? 'delta-display delta-zero' : (delta < 0 ? 'delta-display delta-fast' : 'delta-display delta-slow');
-            boxTimeLord.className = 'giant-digits ' + FONTS[fontIndex].id;
+            boxTimeLord.className = 'giant-digits font-sci-fi';
             rankTag.className = 'rank-tag';
             haloLayer.classList.add(absDelta <= 50 ? 'halo-godlike' : 'halo-master');
             triggerCelebrationFX(absDelta <= 50 ? 'godlike' : 'master');
@@ -1304,7 +1271,7 @@ const char PAGE_HTML[] PROGMEM = R"rawliteral(
           rankTag.innerText = rank;
 
           if (hits >= 75) {
-            boxSingleDigits.className = 'single-huge-digits ' + FONTS[fontIndex].id + ' perfect';
+            boxSingleDigits.className = 'single-huge-digits font-sci-fi perfect';
             rankTag.className = 'rank-tag perfect';
             haloLayer.classList.add('halo-perfect');
             document.body.classList.add('screen-shake');
@@ -1312,7 +1279,7 @@ const char PAGE_HTML[] PROGMEM = R"rawliteral(
             triggerCelebrationFX('perfect');
             playFanfare();
           } else {
-            boxSingleDigits.className = 'single-huge-digits ' + FONTS[fontIndex].id;
+            boxSingleDigits.className = 'single-huge-digits font-sci-fi';
             haloLayer.classList.add('halo-godlike');
             triggerCelebrationFX('godlike');
             playTone(660, 'triangle', 0.25, 0.4);
@@ -1323,7 +1290,7 @@ const char PAGE_HTML[] PROGMEM = R"rawliteral(
           // 模式 2 閃電對決結算
           if (data.fault) {
             boxSingleDigits.innerText = 'FOUL!';
-            boxSingleDigits.className = 'single-huge-digits ' + FONTS[fontIndex].id + ' danger';
+            boxSingleDigits.className = 'single-huge-digits font-sci-fi danger';
             targetBanner.innerHTML = '❌ <strong>搶拍違規！信號未響即出手！</strong>';
             deltaDisplay.innerText = '偷跑出局 (0 分)';
             deltaDisplay.className = 'delta-display delta-slow';
@@ -1346,7 +1313,7 @@ const char PAGE_HTML[] PROGMEM = R"rawliteral(
             rankTag.innerText = rank;
 
             if (reactionMs <= 220) {
-              boxSingleDigits.className = 'single-huge-digits ' + FONTS[fontIndex].id + ' perfect';
+              boxSingleDigits.className = 'single-huge-digits font-sci-fi perfect';
               rankTag.className = 'rank-tag perfect';
               haloLayer.classList.add('halo-perfect');
               document.body.classList.add('screen-shake');
@@ -1354,7 +1321,7 @@ const char PAGE_HTML[] PROGMEM = R"rawliteral(
               triggerCelebrationFX('perfect');
               playFanfare();
             } else {
-              boxSingleDigits.className = 'single-huge-digits ' + FONTS[fontIndex].id;
+              boxSingleDigits.className = 'single-huge-digits font-sci-fi';
               haloLayer.classList.add('halo-godlike');
               triggerCelebrationFX('godlike');
               playTone(700, 'triangle', 0.2, 0.4);
@@ -1439,6 +1406,19 @@ const char PAGE_HTML[] PROGMEM = R"rawliteral(
             deviceChipId = d.chip_id.toUpperCase();
           }
           const box = document.getElementById('wifiStatusBox');
+          const flashMb = d.flash_kb ? (d.flash_kb / 1024).toFixed(1) + ' MB' : '?';
+          const otaFree = d.free_sketch_kb !== undefined ? d.free_sketch_kb + ' KB' : '?';
+          const heapKb = d.heap !== undefined ? Math.round(d.heap / 1024) + ' KB' : '?';
+          const blkKb = d.max_blk !== undefined ? Math.round(d.max_blk / 1024) + ' KB' : '?';
+          const lastErr = d.last_ota_err || '尚無紀錄';
+          const errColor = (lastErr === '尚無紀錄') ? 'var(--muted)' : (lastErr.indexOf('成功') >= 0 ? 'var(--green)' : '#ff6b6b');
+          const diagHtml = `
+            <div style="margin-top:10px; padding-top:8px; border-top:1px dashed rgba(255,255,255,0.18); font-size:0.76rem; color:var(--muted); line-height:1.55; font-family:monospace; word-break:break-all;">
+              <div>💾 Flash: <strong style="color:var(--text);">${flashMb}</strong> (OTA區 ${otaFree}) · RAM ${heapKb} (連續 ${blkKb})</div>
+              <div>📡 記憶SSID: <strong style="color:var(--text);">${d.saved_ssid || '無'}</strong>${d.connected ? ` · 訊號 ${d.rssi} dBm` : ''}</div>
+              <div>🩺 上次長按OTA: <strong style="color:${errColor};">${lastErr}</strong></div>
+            </div>
+          `;
           if (d.connected) {
             btnWifi.classList.add('online');
             btnWifi.innerHTML = '🌐 Wi-Fi: ' + d.ssid;
@@ -1463,6 +1443,7 @@ const char PAGE_HTML[] PROGMEM = R"rawliteral(
               <div style="font-size:0.75rem; color:var(--muted); margin-top:8px; line-height:1.45;">
                 💡 請將平板 / 手機 Wi-Fi 切回「<strong>${d.ssid}</strong>」後，直接點上方按鈕即可無痛跳轉，免手打網址！
               </div>
+              ${diagHtml}
             `;
           } else {
             btnWifi.classList.remove('online');
@@ -1474,6 +1455,7 @@ const char PAGE_HTML[] PROGMEM = R"rawliteral(
                 本機熱點保底: ${apUrl}
               </a>
               <div style="font-size:0.75rem; color:var(--muted); margin-top:4px;">請在下方設定連上教室/手機熱點，即可讓其他電腦存取或進行雲端更新。</div>
+              ${diagHtml}
             `;
           }
         })
@@ -3020,7 +3002,6 @@ const char PAGE_HTML[] PROGMEM = R"rawliteral(
     });
 
     window.onload = function() {
-      applyFont();
       updateLockUI();
       checkWifiStatus();
       setupSSE();
