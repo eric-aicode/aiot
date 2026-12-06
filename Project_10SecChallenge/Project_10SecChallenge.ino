@@ -62,12 +62,23 @@
 #define MAX_SSE_CLIENTS 6
 #define CELEBRATE_MS 1500 // 定格慶祝與防連點保護期 (1.5 秒，避免誤拍洗掉成績)
 
-// EEPROM 持久化 Wi-Fi 結構
-#define EEPROM_MAGIC 0x55AA10EC
-struct WifiStorage {
+// EEPROM 持久化 Wi-Fi 結構（支援記憶最後 3 組 SSID + 密碼，完全向下相容舊版 V1）
+#define MAX_WIFI_SLOTS 3
+#define EEPROM_MAGIC_V1 0x55AA10EC
+#define EEPROM_MAGIC_V2 0x55AA20EC
+struct WifiStorageV1 {
   uint32_t magic;
   char ssid[33];
   char pass[65];
+};
+struct WifiEntry {
+  char ssid[33];
+  char pass[65];
+};
+struct WifiStorageV2 {
+  uint32_t magic;
+  uint8_t count;
+  WifiEntry slots[MAX_WIFI_SLOTS];
 };
 
 // 預設雲端韌體下載網址 (GitHub Raw 最新版直連)
@@ -142,10 +153,28 @@ WiFiClient sseClients[MAX_SSE_CLIENTS];
 unsigned long sseConnectTime[MAX_SSE_CLIENTS] = {0};
 unsigned long lastSsePingMs = 0;
 
-// --------------------------- EEPROM Wi-Fi 記憶讀寫 ---------------------------
-unsigned long wifiConnectStartTime = 0;
-bool wifiAttempting = false;
-bool wifiTimedOut = false;
+// --------------------------- EEPROM 3 組 Wi-Fi 記憶與智慧選網引擎 ---------------------------
+enum WifiAutoState {
+  WAUTO_IDLE = 0,
+  WAUTO_SCANNING,
+  WAUTO_CONNECTING,
+  WAUTO_PROBE_WAIT,
+  WAUTO_FALLBACK_CONNECT
+};
+
+WifiStorageV2 wifiStore;
+WifiAutoState wifiAutoState = WAUTO_IDLE;
+unsigned long wifiStateStartMs = 0;
+bool wifiHasInternet = false;
+bool wifiManualSingle = false;
+int autoCandidates[MAX_WIFI_SLOTS] = {-1, -1, -1};
+int autoCandCount = 0;
+int autoCandIdx = 0;
+int currentTryingSlot = -1;
+int lanFallbackSlot = -1;
+WiFiClient inetProbeClient;
+String inetProbeLine = "";
+
 IPAddress lastMdnsStaIp(0, 0, 0, 0);
 String savedWifiSsid = "";
 String lastOtaError = "尚無紀錄";
@@ -155,39 +184,334 @@ String customVocabTitle = "";
 String customVocabPayload = "";
 bool useCustomVocab = false;
 
+String jsonEscape(const String &src) {
+  String out = src;
+  out.replace("\\", "\\\\");
+  out.replace("\"", "\\\"");
+  out.replace("\r", "");
+  out.replace("\n", " ");
+  return out;
+}
+
+void persistWifiStore() {
+  wifiStore.magic = EEPROM_MAGIC_V2;
+  if (wifiStore.count > MAX_WIFI_SLOTS)
+    wifiStore.count = MAX_WIFI_SLOTS;
+  EEPROM.put(0, wifiStore);
+  EEPROM.commit();
+  savedWifiSsid = (wifiStore.count > 0) ? String(wifiStore.slots[0].ssid) : "";
+}
+
+void beginConnectSlot(int slotIdx, bool isFallback) {
+  if (slotIdx < 0 || slotIdx >= wifiStore.count) {
+    wifiAutoState = WAUTO_IDLE;
+    return;
+  }
+  inetProbeClient.stop();
+  currentTryingSlot = slotIdx;
+  wifiHasInternet = false;
+  lastMdnsStaIp = IPAddress(0, 0, 0, 0);
+  WiFi.disconnect(false);
+  WiFi.begin(wifiStore.slots[slotIdx].ssid, wifiStore.slots[slotIdx].pass);
+  wifiStateStartMs = millis();
+  wifiAutoState = isFallback ? WAUTO_FALLBACK_CONNECT : WAUTO_CONNECTING;
+  Serial.printf("[WIFI-AUTO] %s連線槽 #%d: %s ...\n",
+                isFallback ? "退回區網備援" : "嘗試", slotIdx + 1,
+                wifiStore.slots[slotIdx].ssid);
+}
+
+void startAutoWifiScan() {
+  inetProbeClient.stop();
+  wifiHasInternet = false;
+  wifiManualSingle = false;
+  lanFallbackSlot = -1;
+  autoCandCount = 0;
+  autoCandIdx = 0;
+  currentTryingSlot = -1;
+
+  if (wifiStore.count == 0) {
+    wifiAutoState = WAUTO_IDLE;
+    Serial.println("[WIFI-AUTO] 尚無記憶 Wi-Fi，專注本機 SoftAP 熱點。");
+    return;
+  }
+  WiFi.scanDelete();
+  WiFi.scanNetworks(true, false); // 非阻塞背景掃描，開機零等待！
+  wifiAutoState = WAUTO_SCANNING;
+  wifiStateStartMs = millis();
+  Serial.printf("[WIFI-AUTO] 啟動非阻塞掃描，比對記憶清單 (%u 組)...\n",
+                wifiStore.count);
+}
+
 void loadWifiFromEEPROM() {
-  EEPROM.begin(sizeof(WifiStorage));
-  WifiStorage cfg;
-  EEPROM.get(0, cfg);
-  if (cfg.magic == EEPROM_MAGIC && strlen(cfg.ssid) > 0) {
-    savedWifiSsid = String(cfg.ssid);
-    Serial.printf("[EEPROM] 讀取到已儲存的 Wi-Fi 設定: SSID=%s\n", cfg.ssid);
-    WiFi.begin(cfg.ssid, cfg.pass);
-    wifiConnectStartTime = millis();
-    wifiAttempting = true;
-    wifiTimedOut = false;
+  EEPROM.begin(512);
+  uint32_t magic = 0;
+  EEPROM.get(0, magic);
+
+  memset(&wifiStore, 0, sizeof(wifiStore));
+  if (magic == EEPROM_MAGIC_V2) {
+    EEPROM.get(0, wifiStore);
+    if (wifiStore.count > MAX_WIFI_SLOTS)
+      wifiStore.count = 0;
+    for (int i = 0; i < wifiStore.count; i++) {
+      wifiStore.slots[i].ssid[32] = '\0';
+      wifiStore.slots[i].pass[64] = '\0';
+    }
+    savedWifiSsid =
+        (wifiStore.count > 0) ? String(wifiStore.slots[0].ssid) : "";
+    Serial.printf("[EEPROM] 讀取到 %u 組記憶 Wi-Fi (最新: %s)\n",
+                  wifiStore.count,
+                  savedWifiSsid.length() > 0 ? savedWifiSsid.c_str() : "無");
+  } else if (magic == EEPROM_MAGIC_V1) {
+    WifiStorageV1 oldCfg;
+    EEPROM.get(0, oldCfg);
+    oldCfg.ssid[32] = '\0';
+    oldCfg.pass[64] = '\0';
+    wifiStore.magic = EEPROM_MAGIC_V2;
+    if (strlen(oldCfg.ssid) > 0) {
+      wifiStore.count = 1;
+      strncpy(wifiStore.slots[0].ssid, oldCfg.ssid, 32);
+      strncpy(wifiStore.slots[0].pass, oldCfg.pass, 64);
+      persistWifiStore();
+      Serial.printf("[EEPROM] 已將舊版單組 Wi-Fi (%s) 無痛升級至 3 組記憶槽！\n",
+                    oldCfg.ssid);
+    } else {
+      wifiStore.count = 0;
+      savedWifiSsid = "";
+    }
   } else {
+    wifiStore.magic = EEPROM_MAGIC_V2;
+    wifiStore.count = 0;
     savedWifiSsid = "";
     Serial.println(
         "[EEPROM] 尚無儲存的外部 Wi-Fi 紀錄，專注本機 SoftAP 模式。");
-    wifiAttempting = false;
+  }
+
+  if (wifiStore.count > 0) {
+    startAutoWifiScan();
   }
 }
 
 void saveWifiToEEPROM(const String &ssid, const String &pass) {
-  WifiStorage cfg;
-  cfg.magic = EEPROM_MAGIC;
-  memset(cfg.ssid, 0, sizeof(cfg.ssid));
-  memset(cfg.pass, 0, sizeof(cfg.pass));
-  strncpy(cfg.ssid, ssid.c_str(), sizeof(cfg.ssid) - 1);
-  strncpy(cfg.pass, pass.c_str(), sizeof(cfg.pass) - 1);
+  if (ssid.length() == 0)
+    return;
 
-  EEPROM.put(0, cfg);
-  EEPROM.commit();
-  savedWifiSsid = ssid;
-  Serial.printf(
-      "[EEPROM] 已成功將 Wi-Fi: %s 永久寫入 EEPROM (重新燒錄依然保留)！\n",
-      cfg.ssid);
+  // 若清單中已存在相同 SSID，先移除舊位置再置頂（LRU 最新優先）
+  for (int i = 0; i < wifiStore.count; i++) {
+    if (ssid.equals(wifiStore.slots[i].ssid)) {
+      for (int j = i; j < wifiStore.count - 1; j++) {
+        wifiStore.slots[j] = wifiStore.slots[j + 1];
+      }
+      wifiStore.count--;
+      break;
+    }
+  }
+
+  // 既有項目往後移一格（超過 3 組自動淘汰最舊的第 3 組）
+  int shiftMax =
+      (wifiStore.count >= MAX_WIFI_SLOTS) ? (MAX_WIFI_SLOTS - 1) : wifiStore.count;
+  for (int i = shiftMax; i > 0; i--) {
+    wifiStore.slots[i] = wifiStore.slots[i - 1];
+  }
+
+  memset(&wifiStore.slots[0], 0, sizeof(WifiEntry));
+  strncpy(wifiStore.slots[0].ssid, ssid.c_str(),
+          sizeof(wifiStore.slots[0].ssid) - 1);
+  strncpy(wifiStore.slots[0].pass, pass.c_str(),
+          sizeof(wifiStore.slots[0].pass) - 1);
+
+  if (wifiStore.count < MAX_WIFI_SLOTS)
+    wifiStore.count++;
+
+  persistWifiStore();
+  Serial.printf("[EEPROM] 已寫入第 1 槽 Wi-Fi: %s (共記憶 %u/%d 組)\n",
+                wifiStore.slots[0].ssid, wifiStore.count, MAX_WIFI_SLOTS);
+}
+
+bool forgetWifiSlot(int idx) {
+  if (idx < 0 || idx >= wifiStore.count)
+    return false;
+  for (int i = idx; i < wifiStore.count - 1; i++) {
+    wifiStore.slots[i] = wifiStore.slots[i + 1];
+  }
+  memset(&wifiStore.slots[wifiStore.count - 1], 0, sizeof(WifiEntry));
+  wifiStore.count--;
+  persistWifiStore();
+  return true;
+}
+
+// 輕量外網真連線探測 (HTTP 204，能精準區分「真外網」與「校園登入驗證頁 302」)
+bool startNonBlockingInternetProbe() {
+  inetProbeClient.stop();
+  inetProbeLine = "";
+  IPAddress probeIp;
+  if (!WiFi.hostByName("connectivitycheck.gstatic.com", probeIp) ||
+      probeIp == IPAddress(0, 0, 0, 0)) {
+    Serial.println("[WIFI-AUTO] DNS 無法解析外網 (無外網)");
+    return false;
+  }
+  inetProbeClient.setTimeout(900);
+  if (!inetProbeClient.connect(probeIp, 80)) {
+    Serial.println("[WIFI-AUTO] 無法連通外網 80 埠 (無外網)");
+    return false;
+  }
+  inetProbeClient.print(
+      "GET /generate_204 HTTP/1.1\r\n"
+      "Host: connectivitycheck.gstatic.com\r\n"
+      "Connection: close\r\n\r\n");
+  wifiStateStartMs = millis();
+  wifiAutoState = WAUTO_PROBE_WAIT;
+  return true;
+}
+
+void finishOrAdvanceAutoCandidate(bool currentConnected, bool hasInet) {
+  if (hasInet) {
+    wifiHasInternet = true;
+    wifiAutoState = WAUTO_IDLE;
+    Serial.printf("[WIFI-AUTO] ✅ 外網暢通！已鎖定: %s (IP: %s)\n",
+                  WiFi.SSID().c_str(), WiFi.localIP().toString().c_str());
+    return;
+  }
+
+  wifiHasInternet = false;
+  if (wifiManualSingle) {
+    // 手動指定單一 Wi-Fi：保留連線（即使僅區網投影也不断開）
+    wifiAutoState = WAUTO_IDLE;
+    if (!currentConnected) {
+      WiFi.disconnect(false);
+    }
+    Serial.printf("[WIFI-AUTO] 手動連線完成：%s (%s)\n",
+                  currentConnected ? WiFi.SSID().c_str() : "連線失敗",
+                  currentConnected ? "僅區網/無外網" : "已停止搜尋");
+    return;
+  }
+
+  if (currentConnected && lanFallbackSlot < 0 && currentTryingSlot >= 0) {
+    lanFallbackSlot = currentTryingSlot;
+    Serial.printf("[WIFI-AUTO] 槽 #%d (%s) 僅區網無外網，列為備援並續測下一組...\n",
+                  lanFallbackSlot + 1, wifiStore.slots[lanFallbackSlot].ssid);
+  }
+
+  autoCandIdx++;
+  if (autoCandIdx < autoCandCount) {
+    beginConnectSlot(autoCandidates[autoCandIdx], false);
+    return;
+  }
+
+  // 所有候選都試完了：若有區網備援則保留或退回連該區網，否則切回純 SoftAP
+  if (lanFallbackSlot >= 0) {
+    if (currentConnected && currentTryingSlot == lanFallbackSlot) {
+      wifiAutoState = WAUTO_IDLE;
+      Serial.printf("[WIFI-AUTO] 🏠 無外網可用，保留區網連線: %s (IP: %s)\n",
+                    WiFi.SSID().c_str(), WiFi.localIP().toString().c_str());
+    } else {
+      beginConnectSlot(lanFallbackSlot, true);
+    }
+  } else {
+    WiFi.disconnect(false);
+    wifiAutoState = WAUTO_IDLE;
+    Serial.println("[WIFI-AUTO] 現場無可用記憶 Wi-Fi，已停止搜尋以鎖定 192.168.4.1 穩定！");
+  }
+}
+
+void updateWifiAutoManager(unsigned long now) {
+  if (wifiAutoState == WAUTO_IDLE)
+    return;
+
+  if (wifiAutoState == WAUTO_SCANNING) {
+    int n = WiFi.scanComplete();
+    if (n == WIFI_SCAN_RUNNING) {
+      if (now - wifiStateStartMs > 6000) {
+        WiFi.scanDelete();
+        // 掃描異常逾時，改單純嘗試最新第 1 槽
+        autoCandidates[0] = 0;
+        autoCandCount = (wifiStore.count > 0) ? 1 : 0;
+        autoCandIdx = 0;
+        if (autoCandCount > 0)
+          beginConnectSlot(autoCandidates[0], false);
+        else
+          wifiAutoState = WAUTO_IDLE;
+      }
+      return;
+    }
+
+    autoCandCount = 0;
+    if (n > 0) {
+      // 依記憶新舊順序 (0 -> 2)，只篩選現場真的有訊號的 SSID！
+      for (int s = 0; s < wifiStore.count; s++) {
+        for (int i = 0; i < n; i++) {
+          if (WiFi.SSID(i).equals(wifiStore.slots[s].ssid)) {
+            autoCandidates[autoCandCount++] = s;
+            Serial.printf("[WIFI-AUTO] 現場偵測到記憶槽 #%d: %s (%d dBm)\n",
+                          s + 1, wifiStore.slots[s].ssid, WiFi.RSSI(i));
+            break;
+          }
+        }
+      }
+    }
+    WiFi.scanDelete();
+
+    if (autoCandCount == 0) {
+      WiFi.disconnect(false);
+      wifiAutoState = WAUTO_IDLE;
+      Serial.println("[WIFI-AUTO] 現場未偵測到任何已記憶的 Wi-Fi，專注本機熱點 192.168.4.1。");
+      return;
+    }
+    autoCandIdx = 0;
+    beginConnectSlot(autoCandidates[0], false);
+    return;
+  }
+
+  if (wifiAutoState == WAUTO_CONNECTING) {
+    if (WiFi.status() == WL_CONNECTED) {
+      Serial.printf("[WIFI-AUTO] 已連上 %s (IP: %s)，偵測是否可上外網...\n",
+                    WiFi.SSID().c_str(), WiFi.localIP().toString().c_str());
+      if (!startNonBlockingInternetProbe()) {
+        finishOrAdvanceAutoCandidate(true, false);
+      }
+      return;
+    }
+    if (now - wifiStateStartMs >= 7500) {
+      Serial.printf("[WIFI-AUTO] 槽 #%d 連線逾時 (st=%d)\n",
+                    currentTryingSlot + 1, WiFi.status());
+      finishOrAdvanceAutoCandidate(false, false);
+    }
+    return;
+  }
+
+  if (wifiAutoState == WAUTO_PROBE_WAIT) {
+    while (inetProbeClient.available()) {
+      char c = (char)inetProbeClient.read();
+      if (c == '\r' || c == '\n') {
+        bool ok = (inetProbeLine.indexOf(" 204") >= 0);
+        inetProbeClient.stop();
+        finishOrAdvanceAutoCandidate(true, ok);
+        return;
+      }
+      if (inetProbeLine.length() < 48) {
+        inetProbeLine += c;
+      }
+    }
+    if (!inetProbeClient.connected() || (now - wifiStateStartMs >= 1800)) {
+      bool ok = (inetProbeLine.indexOf(" 204") >= 0);
+      inetProbeClient.stop();
+      finishOrAdvanceAutoCandidate(true, ok);
+    }
+    return;
+  }
+
+  if (wifiAutoState == WAUTO_FALLBACK_CONNECT) {
+    if (WiFi.status() == WL_CONNECTED) {
+      wifiHasInternet = false;
+      wifiAutoState = WAUTO_IDLE;
+      Serial.printf("[WIFI-AUTO] 🏠 已退回區網備援: %s (IP: %s)\n",
+                    WiFi.SSID().c_str(), WiFi.localIP().toString().c_str());
+      return;
+    }
+    if (now - wifiStateStartMs >= 7000) {
+      WiFi.disconnect(false);
+      wifiAutoState = WAUTO_IDLE;
+    }
+  }
 }
 
 // --------------------------- 輔助音效與 LED 控制 ---------------------------
@@ -713,22 +1037,35 @@ void handleSSE() {
 
 // --------------------------- Wi-Fi 管理 API ---------------------------
 void handleWifiStatus() {
-  String safeOtaErr = lastOtaError;
-  safeOtaErr.replace("\"", "'");
-  safeOtaErr.replace("\\", "/");
-  String safeSavedSsid = savedWifiSsid;
-  safeSavedSsid.replace("\"", "'");
+  String safeOtaErr = jsonEscape(lastOtaError);
+  String safeSavedSsid = jsonEscape(savedWifiSsid);
+  String safeCurSsid = jsonEscape(WiFi.SSID());
 
+  const char *stStr = "IDLE";
+  if (wifiAutoState == WAUTO_SCANNING)
+    stStr = "SCANNING";
+  else if (wifiAutoState == WAUTO_CONNECTING ||
+           wifiAutoState == WAUTO_FALLBACK_CONNECT)
+    stStr = "CONNECTING";
+  else if (wifiAutoState == WAUTO_PROBE_WAIT)
+    stStr = "TESTING";
+
+  String savedArr = "[";
+  for (int i = 0; i < wifiStore.count; i++) {
+    if (i > 0)
+      savedArr += ",";
+    savedArr += "\"" + jsonEscape(String(wifiStore.slots[i].ssid)) + "\"";
+  }
+  savedArr += "]";
+
+  bool isConn = (WiFi.status() == WL_CONNECTED);
   String json = "{";
-  json += "\"connected\":" +
-          String(WiFi.status() == WL_CONNECTED ? "true" : "false") + ",";
-  json += "\"ssid\":\"" + WiFi.SSID() + "\",";
-  json += "\"ip\":\"" +
-          (WiFi.status() == WL_CONNECTED ? WiFi.localIP().toString() : "") +
-          "\",";
-  json +=
-      "\"rssi\":" + String(WiFi.status() == WL_CONNECTED ? WiFi.RSSI() : 0) +
-      ",";
+  json += "\"connected\":" + String(isConn ? "true" : "false") + ",";
+  json += "\"internet\":" + String((isConn && wifiHasInternet) ? "true" : "false") + ",";
+  json += "\"wifi_state\":\"" + String(stStr) + "\",";
+  json += "\"ssid\":\"" + safeCurSsid + "\",";
+  json += "\"ip\":\"" + (isConn ? WiFi.localIP().toString() : "") + "\",";
+  json += "\"rssi\":" + String(isConn ? WiFi.RSSI() : 0) + ",";
   json += "\"ap_ip\":\"" + WiFi.softAPIP().toString() + "\",";
   json += "\"ap_name\":\"" + String(apName) + "\",";
   json += "\"chip_id\":\"" + String(chipIdHex) + "\",";
@@ -739,23 +1076,29 @@ void handleWifiStatus() {
   json += "\"heap\":" + String(ESP.getFreeHeap()) + ",";
   json += "\"max_blk\":" + String(ESP.getMaxFreeBlockSize()) + ",";
   json += "\"saved_ssid\":\"" + safeSavedSsid + "\",";
+  json += "\"saved_list\":" + savedArr + ",";
   json += "\"last_ota_err\":\"" + safeOtaErr + "\"";
   json += "}";
   server.send(200, "application/json", json);
 }
 
 void handleWifiScan() {
+  if (wifiAutoState == WAUTO_SCANNING) {
+    WiFi.scanDelete();
+    wifiAutoState = WAUTO_IDLE;
+  }
   int n = WiFi.scanNetworks();
   String json = "[";
   for (int i = 0; i < n; ++i) {
     if (i > 0)
       json += ",";
-    json += "{\"ssid\":\"" + WiFi.SSID(i) +
+    json += "{\"ssid\":\"" + jsonEscape(WiFi.SSID(i)) +
             "\",\"rssi\":" + String(WiFi.RSSI(i)) + ",\"lock\":" +
             String(WiFi.encryptionType(i) == ENC_TYPE_NONE ? "false" : "true") +
             "}";
   }
   json += "]";
+  WiFi.scanDelete();
   server.send(200, "application/json", json);
 }
 
@@ -767,17 +1110,47 @@ void handleWifiConnect() {
   String ssid = server.arg("ssid");
   String pass = server.hasArg("pass") ? server.arg("pass") : "";
 
-  Serial.printf("[WIFI] 收到連線要求: SSID=%s\n", ssid.c_str());
+  Serial.printf("[WIFI] 收到手動連線要求: SSID=%s\n", ssid.c_str());
   saveWifiToEEPROM(ssid, pass);
-  WiFi.disconnect(false); // 先乾淨斷開舊外部 Wi-Fi，避免殘留 WL_CONNECTED 誤判
-  lastMdnsStaIp = IPAddress(0, 0, 0, 0);
-  WiFi.begin(ssid.c_str(), pass.c_str());
-
-  wifiConnectStartTime = millis();
-  wifiAttempting = true;
-  wifiTimedOut = false;
+  wifiManualSingle = true;
+  lanFallbackSlot = -1;
+  beginConnectSlot(0, false);
 
   server.send(200, "application/json", "{\"status\":\"CONNECTING\"}");
+}
+
+void handleWifiConnectSaved() {
+  int slot = server.hasArg("slot") ? server.arg("slot").toInt() : -1;
+  if (slot < 0 || slot >= wifiStore.count) {
+    server.send(400, "text/plain", "Invalid slot");
+    return;
+  }
+  String ssid = String(wifiStore.slots[slot].ssid);
+  String pass = String(wifiStore.slots[slot].pass);
+  // 點選已記憶熱點直接移至第 1 槽並連線
+  saveWifiToEEPROM(ssid, pass);
+  wifiManualSingle = true;
+  lanFallbackSlot = -1;
+  beginConnectSlot(0, false);
+  server.send(200, "application/json", "{\"status\":\"CONNECTING\"}");
+}
+
+void handleWifiForget() {
+  int slot = server.hasArg("slot") ? server.arg("slot").toInt() : -1;
+  if (!forgetWifiSlot(slot)) {
+    server.send(400, "text/plain", "Invalid slot");
+    return;
+  }
+  server.send(200, "application/json", "{\"status\":\"OK\"}");
+}
+
+void handleWifiAutoSelect() {
+  if (wifiStore.count == 0) {
+    server.send(400, "text/plain", "No saved Wi-Fi");
+    return;
+  }
+  startAutoWifiScan();
+  server.send(200, "application/json", "{\"status\":\"SCANNING\"}");
 }
 
 // --------------------------- 雲端 OTA 更新引擎 ---------------------------
@@ -810,33 +1183,89 @@ void performCloudOTA(const String &url) {
   delay(35);
   playBlockingTone(2000, 140);
 
-  // 2. 關閉 Wi-Fi 省電休眠，確保 HTTPS 高速穩定不斷流！
+  // 2. 關閉 Wi-Fi 省電休眠與任何進行中的自動探測，確保 HTTPS 高速穩定不斷流！
+  inetProbeClient.stop();
+  wifiAutoState = WAUTO_IDLE;
   WiFi.setSleepMode(WIFI_NONE_SLEEP);
 
-  // 若外部 Wi-Fi 尚未連上，嘗試用 EEPROM 記憶補連最多 15 秒
-  if (WiFi.status() != WL_CONNECTED) {
-    WifiStorage cfg;
-    EEPROM.get(0, cfg);
-    if (cfg.magic == EEPROM_MAGIC && strlen(cfg.ssid) > 0) {
-      Serial.printf("[CLOUD-OTA] 外部 Wi-Fi 未連線，嘗試補連: %s ...\n",
-                    cfg.ssid);
-      WiFi.begin(cfg.ssid, cfg.pass);
+  // 若外部 Wi-Fi 尚未連上、或目前連到的只是無外網區網，依序從 3 組記憶清單找「真能上外網」的 Wi-Fi！
+  auto quickBlockingInetCheck = []() -> bool {
+    IPAddress ip;
+    if (!WiFi.hostByName("connectivitycheck.gstatic.com", ip) ||
+        ip == IPAddress(0, 0, 0, 0))
+      return false;
+    WiFiClient c;
+    c.setTimeout(1500);
+    if (!c.connect(ip, 80))
+      return false;
+    c.print("GET /generate_204 HTTP/1.1\r\nHost: connectivitycheck.gstatic.com\r\nConnection: close\r\n\r\n");
+    unsigned long t0 = millis();
+    String line = "";
+    while (millis() - t0 < 2000 && (c.connected() || c.available())) {
+      if (c.available()) {
+        char ch = (char)c.read();
+        if (ch == '\r' || ch == '\n')
+          break;
+        if (line.length() < 48)
+          line += ch;
+      } else {
+        delay(10);
+        yield();
+      }
+    }
+    c.stop();
+    return line.indexOf(" 204") >= 0;
+  };
+
+  bool readyForOta = (WiFi.status() == WL_CONNECTED) &&
+                     (wifiHasInternet || quickBlockingInetCheck());
+  if (!readyForOta && wifiStore.count > 0) {
+    Serial.printf("[CLOUD-OTA] 尚未取得外網，掃描並嘗試 %u 組記憶 Wi-Fi...\n",
+                  wifiStore.count);
+    int found = WiFi.scanNetworks();
+    for (int s = 0; s < wifiStore.count && !readyForOta; s++) {
+      // 若掃描成功且現場根本沒此 SSID，直接跳過不浪費時間
+      if (found > 0) {
+        bool seen = false;
+        for (int i = 0; i < found; i++) {
+          if (WiFi.SSID(i).equals(wifiStore.slots[s].ssid)) {
+            seen = true;
+            break;
+          }
+        }
+        if (!seen)
+          continue;
+      }
+      Serial.printf("[CLOUD-OTA] 嘗試補連槽 #%d: %s ...\n", s + 1,
+                    wifiStore.slots[s].ssid);
+      WiFi.disconnect(false);
+      WiFi.begin(wifiStore.slots[s].ssid, wifiStore.slots[s].pass);
       unsigned long waitStart = millis();
       bool blink = false;
-      while (WiFi.status() != WL_CONNECTED && millis() - waitStart < 15000) {
+      while (WiFi.status() != WL_CONNECTED && millis() - waitStart < 9000) {
         blink = !blink;
         setLeds(blink);
         delay(200);
         yield();
       }
+      if (WiFi.status() == WL_CONNECTED && quickBlockingInetCheck()) {
+        wifiHasInternet = true;
+        readyForOta = true;
+        Serial.printf("[CLOUD-OTA] ✅ 補連成功且外網暢通: %s\n",
+                      wifiStore.slots[s].ssid);
+      }
     }
+    WiFi.scanDelete();
   }
 
-  if (WiFi.status() != WL_CONNECTED) {
-    if (savedWifiSsid.length() == 0) {
+  if (WiFi.status() != WL_CONNECTED || !readyForOta) {
+    if (wifiStore.count == 0) {
       lastOtaError = "未設定外部 Wi-Fi (EEPROM 空白)";
+    } else if (WiFi.status() == WL_CONNECTED) {
+      lastOtaError = "已連 " + WiFi.SSID() + " 但無外網(可能需網頁登入)";
     } else {
-      lastOtaError = "連不上 Wi-Fi (" + savedWifiSsid + ") st=" + String(WiFi.status());
+      lastOtaError = "現場無可用記憶 Wi-Fi (" + savedWifiSsid + ") st=" +
+                     String(WiFi.status());
     }
     Serial.printf("[CLOUD-OTA] ❌ %s\n", lastOtaError.c_str());
     // ❌ Wi-Fi 未連線專屬音效：2 聲短低音「嘟-嘟」（與下載失敗區分！）
@@ -1035,6 +1464,8 @@ void setup() {
   snprintf(apName, sizeof(apName), "Timer10s_%s", chipIdHex);
 
   WiFi.mode(WIFI_AP_STA);
+  // ⚡ 關閉 Wi-Fi 省電休眠 (DTIM Sleep)，大幅消除連外部區網 IP 時 30~120ms 的隨機延遲！
+  WiFi.setSleepMode(WIFI_NONE_SLEEP);
   WiFi.softAPConfig(IPAddress(192, 168, 4, 1), IPAddress(192, 168, 4, 1),
                     IPAddress(255, 255, 255, 0));
   WiFi.softAP(apName, "", 1); // 固定在 Channel 1，絕不隨外部 Wi-Fi 頻道漂移！
@@ -1065,6 +1496,9 @@ void setup() {
   server.on("/api/wifi/status", HTTP_GET, handleWifiStatus);
   server.on("/api/wifi/scan", HTTP_GET, handleWifiScan);
   server.on("/api/wifi/connect", HTTP_POST, handleWifiConnect);
+  server.on("/api/wifi/connect_saved", HTTP_POST, handleWifiConnectSaved);
+  server.on("/api/wifi/forget", HTTP_POST, handleWifiForget);
+  server.on("/api/wifi/auto", HTTP_POST, handleWifiAutoSelect);
   server.on("/api/ota/cloud", HTTP_POST, handleCloudOTA);
 
   // 🛡️ iPadOS / iOS / Android / Windows 防跳走模式：
@@ -1145,22 +1579,8 @@ void loop() {
 
   unsigned long now = millis();
 
-  // 外部 Wi-Fi 連線逾時保護：若 7 秒內未連上外部 Wi-Fi
-  // (例如換環境至學校)，自動停止後台搜尋 避免 STA 後台頻道跳躍 (Channel
-  // Hopping) 造成 SoftAP 熱點封包遺失或瞬斷！
-  if (wifiAttempting && !wifiTimedOut) {
-    if (WiFi.status() == WL_CONNECTED) {
-      wifiAttempting = false;
-      Serial.printf("[WIFI] 成功連線外部 Wi-Fi，區網 IP: %s\n",
-                    WiFi.localIP().toString().c_str());
-    } else if (now - wifiConnectStartTime >= 10000) {
-      wifiTimedOut = true;
-      wifiAttempting = false;
-      WiFi.disconnect(false);
-      Serial.println("[WIFI] 外部 Wi-Fi 連線逾時 "
-                     "(非原本環境)，已停止後台搜尋以鎖定本機熱點穩定！");
-    }
-  }
+  // 🌐 3 組記憶 Wi-Fi 非阻塞智慧選網狀態機（自動優先連「真能上外網」的記憶熱點，無外網則保底區網或 192.168.4.1）
+  updateWifiAutoManager(now);
 
   // 🌐 每當成功連上外部 Wi-Fi 或取得新區網 IP 時，立即重啟並重新廣播 mDNS，確保
   // http://<4碼>.local/ 秒速生效！

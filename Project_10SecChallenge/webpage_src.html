@@ -859,8 +859,16 @@
 
       <div class="box-info" id="wifiStatusBox">正在取得連線狀態...</div>
 
-      <div style="font-weight:800; font-size:0.95rem; color:var(--cyan); margin-top:8px;">
-        📡 連接教室 / 家用 Wi-Fi
+      <div id="savedWifiSection" style="display:none; margin-top:8px;">
+        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px;">
+          <span style="font-weight:800; font-size:0.88rem; color:var(--green);">🗂️ 記憶的 Wi-Fi（最多 3 組 · 自動選外網）</span>
+          <button class="pill-btn" style="padding:3px 8px; font-size:0.72rem; border-color:var(--green); color:var(--green);" onclick="autoSelectBestWifi()">🔄 自動選網</button>
+        </div>
+        <div id="savedWifiList" style="display:flex; flex-direction:column; gap:6px;"></div>
+      </div>
+
+      <div style="font-weight:800; font-size:0.95rem; color:var(--cyan); margin-top:10px;">
+        📡 新增 / 切換教室或家用 Wi-Fi
       </div>
       <div class="form-group">
         <div style="display:flex; justify-content:space-between; align-items:center;">
@@ -1930,20 +1938,53 @@
           const blkKb = d.max_blk !== undefined ? Math.round(d.max_blk / 1024) + ' KB' : '?';
           const lastErr = d.last_ota_err || '尚無紀錄';
           const errColor = (lastErr === '尚無紀錄') ? 'var(--muted)' : (lastErr.indexOf('成功') >= 0 ? 'var(--green)' : '#ff6b6b');
+          const savedList = Array.isArray(d.saved_list) ? d.saved_list : (d.saved_ssid ? [d.saved_ssid] : []);
+          const savedSection = document.getElementById('savedWifiSection');
+          const savedListEl = document.getElementById('savedWifiList');
+          if (savedSection && savedListEl) {
+            if (savedList.length > 0) {
+              savedSection.style.display = 'block';
+              savedListEl.innerHTML = savedList.map((s, idx) => {
+                const isCur = d.connected && d.ssid === s;
+                const escS = s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+                const jsS = s.replace(/\\/g,'\\\\').replace(/'/g,"\\'");
+                return `
+                  <div style="display:flex; align-items:center; gap:6px; background:rgba(255,255,255,0.05); border:1px solid ${isCur ? 'var(--green)' : 'rgba(255,255,255,0.12)'}; border-radius:9px; padding:6px 8px;">
+                    <span style="font-size:0.74rem; color:var(--muted); font-family:monospace;">#${idx + 1}</span>
+                    <span style="flex:1; font-size:0.84rem; font-weight:700; color:${isCur ? 'var(--green)' : 'var(--text)'}; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">${escS}</span>
+                    ${isCur
+                      ? `<span style="font-size:0.72rem; font-weight:800; color:${d.internet ? 'var(--green)' : 'var(--gold)'};">${d.internet ? '🌍 外網中' : '🏠 區網中'}</span>`
+                      : `<button class="pill-btn" style="padding:3px 9px; font-size:0.74rem; border-color:var(--cyan); color:var(--cyan);" onclick="connectSavedWifi(${idx}, '${jsS}')">連線</button>`
+                    }
+                    <button class="pill-btn" style="padding:3px 7px; font-size:0.72rem; border-color:rgba(255,107,107,0.45); color:#ff6b6b;" onclick="forgetSavedWifi(${idx}, '${jsS}')" title="忘記此 Wi-Fi">✕</button>
+                  </div>
+                `;
+              }).join('');
+            } else {
+              savedSection.style.display = 'none';
+              savedListEl.innerHTML = '';
+            }
+          }
+
           const diagHtml = `
             <div style="margin-top:10px; padding-top:8px; border-top:1px dashed rgba(255,255,255,0.18); font-size:0.76rem; color:var(--muted); line-height:1.55; font-family:monospace; word-break:break-all;">
               <div>💾 Flash: <strong style="color:var(--text);">${flashMb}</strong> (OTA區 ${otaFree}) · RAM ${heapKb} (連續 ${blkKb})</div>
-              <div>📡 記憶SSID: <strong style="color:var(--text);">${d.saved_ssid || '無'}</strong>${d.connected ? ` · 訊號 ${d.rssi} dBm` : ''}</div>
+              <div>📡 記憶組數: <strong style="color:var(--text);">${savedList.length}/3</strong>${d.connected ? ` · 訊號 ${d.rssi} dBm` : ''}</div>
               <div>🩺 上次長按OTA: <strong style="color:${errColor};">${lastErr}</strong></div>
             </div>
           `;
           if (d.connected) {
             btnWifi.classList.add('online');
-            btnWifi.innerHTML = '🌐 Wi-Fi: ' + d.ssid;
+            btnWifi.innerHTML = (d.internet ? '🌍 ' : '🏠 ') + d.ssid;
             const ipUrl = 'http://' + d.ip + '/';
             const mdnsUrl = 'http://' + d.mdns + '/';
+            const netBadge = d.internet
+              ? '<span style="display:inline-block; margin-left:6px; padding:2px 7px; border-radius:99px; font-size:0.72rem; background:rgba(0,255,135,0.16); border:1px solid var(--green); color:var(--green);">🌍 外網暢通</span>'
+              : (d.wifi_state === 'TESTING'
+                ? '<span style="display:inline-block; margin-left:6px; padding:2px 7px; border-radius:99px; font-size:0.72rem; background:rgba(0,242,254,0.16); border:1px solid var(--cyan); color:var(--cyan);">🔎 偵測外網中...</span>'
+                : '<span style="display:inline-block; margin-left:6px; padding:2px 7px; border-radius:99px; font-size:0.72rem; background:rgba(255,183,3,0.16); border:1px solid var(--gold); color:var(--gold);">🏠 僅區網(無外網)</span>');
             box.innerHTML = `
-              <div style="color:var(--green); font-weight:800; margin-bottom:8px;">✅ 已連線外部 Wi-Fi: <strong>${d.ssid}</strong></div>
+              <div style="color:var(--green); font-weight:800; margin-bottom:8px;">✅ 已連線: <strong>${d.ssid}</strong>${netBadge}</div>
               <div style="display:flex; flex-direction:column; gap:8px;">
                 <div style="display:flex; gap:6px; align-items:center;">
                   <a href="${ipUrl}" style="flex:1; display:flex; align-items:center; justify-content:center; gap:6px; padding:10px 12px; border-radius:10px; background:linear-gradient(135deg,#00ff87,#00f2fe); color:#000; font-weight:900; font-size:0.95rem; text-decoration:none; letter-spacing:0.5px;">
@@ -1963,18 +2004,27 @@
               </div>
               ${diagHtml}
             `;
+            if (d.wifi_state === 'TESTING') {
+              setTimeout(checkWifiStatus, 1800);
+            }
           } else {
             btnWifi.classList.remove('online');
             btnWifi.innerHTML = '🌐 網路與雲端';
             const apUrl = 'http://' + d.ap_ip + '/';
+            const busyHint = (d.wifi_state === 'SCANNING' || d.wifi_state === 'CONNECTING')
+              ? '<div style="color:var(--cyan); font-weight:700; margin-bottom:6px;">🔄 正在自動偵測 3 組記憶 Wi-Fi 並測試外網...</div>'
+              : '<div style="color:var(--gold); font-weight:700; margin-bottom:6px;">⚠️ 尚未連接外部 Wi-Fi</div>';
             box.innerHTML = `
-              <div style="color:var(--gold); font-weight:700; margin-bottom:6px;">⚠️ 尚未連接外部 Wi-Fi</div>
+              ${busyHint}
               <a href="${apUrl}" style="display:inline-flex; align-items:center; gap:4px; color:var(--cyan); font-weight:800; text-decoration:underline;">
                 本機熱點保底: ${apUrl}
               </a>
-              <div style="font-size:0.75rem; color:var(--muted); margin-top:4px;">請在下方設定連上教室/手機熱點，即可讓其他電腦存取或進行雲端更新。</div>
+              <div style="font-size:0.75rem; color:var(--muted); margin-top:4px;">開機會自動從記憶的 3 組 Wi-Fi 中優先連上可上網的熱點；亦可於下方新增或切換。</div>
               ${diagHtml}
             `;
+            if (d.wifi_state === 'SCANNING' || d.wifi_state === 'CONNECTING') {
+              setTimeout(checkWifiStatus, 2500);
+            }
           }
         })
         .catch(() => {});
@@ -2021,6 +2071,47 @@
           setTimeout(checkWifiStatus, 9500);
         })
         .catch(() => alert('發送連線指令失敗'));
+    }
+
+    function connectSavedWifi(slotIdx, ssidName) {
+      const box = document.getElementById('wifiStatusBox');
+      box.innerHTML = '<div style="color:var(--cyan);">正在切換連線至已記憶熱點「' + ssidName + '」... 請稍候</div>';
+      const body = new URLSearchParams();
+      body.append('slot', String(slotIdx));
+      fetch('/api/wifi/connect_saved', { method: 'POST', body: body })
+        .then(r => r.json())
+        .then(() => {
+          setTimeout(checkWifiStatus, 2800);
+          setTimeout(checkWifiStatus, 6000);
+          setTimeout(checkWifiStatus, 9500);
+        })
+        .catch(() => alert('切換記憶 Wi-Fi 失敗'));
+    }
+
+    function forgetSavedWifi(slotIdx, ssidName) {
+      if (!confirm('確定要從記憶清單移除「' + ssidName + '」嗎？')) return;
+      const body = new URLSearchParams();
+      body.append('slot', String(slotIdx));
+      fetch('/api/wifi/forget', { method: 'POST', body: body })
+        .then(r => r.json())
+        .then(() => {
+          showToast('🗑️ 已移除記憶 Wi-Fi：' + ssidName);
+          checkWifiStatus();
+        })
+        .catch(() => alert('移除失敗'));
+    }
+
+    function autoSelectBestWifi() {
+      const box = document.getElementById('wifiStatusBox');
+      box.innerHTML = '<div style="color:var(--cyan);">🔄 正在掃描現場訊號，自動挑選可上外網的記憶 Wi-Fi...</div>';
+      fetch('/api/wifi/auto', { method: 'POST' })
+        .then(r => r.json())
+        .then(() => {
+          setTimeout(checkWifiStatus, 3000);
+          setTimeout(checkWifiStatus, 7000);
+          setTimeout(checkWifiStatus, 12000);
+        })
+        .catch(() => showToast('⚠️ 目前尚未記憶任何 Wi-Fi'));
     }
 
     function setCloudUrl(type) {
