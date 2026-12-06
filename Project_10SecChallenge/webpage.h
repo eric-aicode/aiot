@@ -940,7 +940,7 @@ const char PAGE_HTML[] PROGMEM = R"rawliteral(
       </p>
       <div class="form-group">
         <span class="form-label" style="text-align:center;">請輸入主控密碼</span>
-        <input type="text" class="form-input" id="unlockPassInput" maxlength="4" placeholder="請輸入 4 碼密碼" style="text-align:center; font-family:'Orbitron', monospace; font-size:1.4rem; letter-spacing:4px; text-transform:uppercase;" onkeydown="if(event.key==='Enter')confirmUnlockHost()">
+        <input type="text" class="form-input" id="unlockPassInput" maxlength="8" autocomplete="off" autocorrect="off" autocapitalize="characters" spellcheck="false" placeholder="請輸入 4 碼密碼" style="text-align:center; font-family:'Orbitron', monospace; font-size:1.4rem; letter-spacing:4px; text-transform:uppercase;" onkeydown="if(event.key==='Enter')confirmUnlockHost()">
       </div>
       <div id="unlockErrorMsg" style="color:var(--red); font-size:0.82rem; font-weight:700; text-align:center; display:none; margin-bottom:8px;">
         ❌ 密碼錯誤，請重新輸入！
@@ -994,7 +994,8 @@ const char PAGE_HTML[] PROGMEM = R"rawliteral(
     let currentHits = 0;
 
     let deviceChipId = '';
-    let isHostUnlocked = sessionStorage.getItem('timer10s_unlocked') === 'true';
+    let isHostUnlocked = false;
+    try { isHostUnlocked = sessionStorage.getItem('timer10s_unlocked') === 'true'; } catch(e) {}
     let toastTimer = null;
 
     function showToast(msg) {
@@ -1026,7 +1027,7 @@ const char PAGE_HTML[] PROGMEM = R"rawliteral(
       if (isHostUnlocked) {
         if (confirm('確定要切換回【🔒 觀戰模式】嗎？\n切換後此螢幕觸控將被鎖定，可防止觀看時誤觸。')) {
           isHostUnlocked = false;
-          sessionStorage.removeItem('timer10s_unlocked');
+          try { sessionStorage.removeItem('timer10s_unlocked'); } catch(e) {}
           updateLockUI();
           showToast('已切換為 🔒 觀戰模式（螢幕已防誤觸鎖定）');
         }
@@ -1037,34 +1038,75 @@ const char PAGE_HTML[] PROGMEM = R"rawliteral(
 
     function openUnlockModal() {
       closeAllDrawers();
+      if (!deviceChipId) checkWifiStatus();
       const modal = document.getElementById('unlockModal');
       const input = document.getElementById('unlockPassInput');
       const err = document.getElementById('unlockErrorMsg');
-      if (err) err.style.display = 'none';
+      if (err) {
+        err.innerText = '❌ 密碼錯誤，請重新輸入！';
+        err.style.display = 'none';
+      }
       if (input) {
         input.value = '';
-        setTimeout(() => input.focus(), 200);
+        setTimeout(() => { try { input.focus(); } catch(e) {} }, 200);
       }
       if (modal) modal.classList.add('open');
+    }
+
+    function normalizeUnlockCode(raw) {
+      return String(raw || '')
+        .replace(/[\uFF01-\uFF5E]/g, c => String.fromCharCode(c.charCodeAt(0) - 0xFEE0))
+        .replace(/\s+/g, '')
+        .toUpperCase();
+    }
+
+    function verifyAndUnlock(entered) {
+      const err = document.getElementById('unlockErrorMsg');
+      if (deviceChipId && entered === deviceChipId.toUpperCase()) {
+        isHostUnlocked = true;
+        try { sessionStorage.setItem('timer10s_unlocked', 'true'); } catch(e) {}
+        closeAllDrawers();
+        updateLockUI();
+        if (audioCtx.state === 'suspended') audioCtx.resume();
+        playTone(1200, 'sine', 0.1, 0.4);
+        setTimeout(() => playTone(1800, 'sine', 0.2, 0.5), 90);
+        showToast('🎉 解鎖成功！已取得主控操作權限！');
+      } else {
+        if (err) {
+          err.innerText = '❌ 密碼錯誤，請重新輸入！';
+          err.style.display = 'block';
+        }
+        playTone(200, 'sawtooth', 0.25, 0.6);
+      }
     }
 
     function confirmUnlockHost() {
       const input = document.getElementById('unlockPassInput');
       const err = document.getElementById('unlockErrorMsg');
-      const entered = (input ? input.value : '').trim().toUpperCase();
-
-      if (deviceChipId && entered === deviceChipId.toUpperCase()) {
-        isHostUnlocked = true;
-        sessionStorage.setItem('timer10s_unlocked', 'true');
-        closeAllDrawers();
-        updateLockUI();
-        playTone(1200, 'sine', 0.1, 0.4);
-        setTimeout(() => playTone(1800, 'sine', 0.2, 0.5), 90);
-        showToast('🎉 解鎖成功！已取得主控操作權限！');
-      } else {
-        if (err) err.style.display = 'block';
-        playTone(200, 'sawtooth', 0.25, 0.6);
+      const entered = normalizeUnlockCode(input ? input.value : '');
+      if (!entered) {
+        if (err) { err.innerText = '❌ 請輸入 4 碼密碼！'; err.style.display = 'block'; }
+        return;
       }
+
+      // 若 iPad 尚未取回晶片驗證碼，即時向按鈕補抓後立刻比對！
+      if (!deviceChipId) {
+        if (err) { err.innerText = '⏳ 正在向裝置驗證中...'; err.style.display = 'block'; }
+        fetch('/api/wifi/status')
+          .then(r => r.json())
+          .then(d => {
+            if (d && d.chip_id) deviceChipId = d.chip_id.toUpperCase();
+            verifyAndUnlock(entered);
+          })
+          .catch(() => {
+            if (err) {
+              err.innerText = '⚠️ 無法連線到按鈕，請確認 iPad 已連上正確 Wi-Fi！';
+              err.style.display = 'block';
+            }
+          });
+        return;
+      }
+      verifyAndUnlock(entered);
     }
 
     const btnMode = document.getElementById('btnMode');
@@ -5235,11 +5277,12 @@ const char PAGE_HTML[] PROGMEM = R"rawliteral(
       }
     });
 
-    window.onload = function() {
+    // 🚀 立即初始化（不等待 window.onload，避免離線熱點等 Google 字體卡住導致 iPad 抓不到驗證碼！）
+    (function bootArenaPodUI() {
       updateLockUI();
       checkWifiStatus();
       setupSSE();
-    };
+    })();
   </script>
 </body>
 </html>
