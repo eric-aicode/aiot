@@ -678,6 +678,84 @@
       transform: translateY(-20px);
       pointer-events: none;
     }
+
+    /* 🔒 8 鍵觸控密碼解鎖鍵盤（圓點遮罩＋固定干擾＋位置洗牌） */
+    .unlock-dots {
+      display: flex;
+      justify-content: center;
+      gap: 12px;
+      margin: 12px 0 10px 0;
+    }
+    .unlock-dot {
+      width: 54px;
+      height: 58px;
+      border-radius: 14px;
+      background: rgba(15, 23, 42, 0.92);
+      border: 2px solid rgba(255, 255, 255, 0.18);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 1.65rem;
+      color: transparent;
+      transition: border-color 0.12s, box-shadow 0.12s, background 0.12s, transform 0.12s;
+    }
+    .unlock-dot.filled {
+      border-color: var(--cyan);
+      background: rgba(0, 242, 254, 0.14);
+      color: var(--cyan);
+      box-shadow: 0 0 16px rgba(0, 242, 254, 0.35);
+      transform: scale(1.04);
+    }
+    .unlock-dots.error .unlock-dot {
+      border-color: var(--red);
+      background: rgba(255, 0, 85, 0.2);
+      color: var(--red);
+      box-shadow: 0 0 16px rgba(255, 0, 85, 0.45);
+    }
+    .unlock-dots.error {
+      animation: unlockShake 0.32s ease;
+    }
+    @keyframes unlockShake {
+      0%, 100% { transform: translateX(0); }
+      20% { transform: translateX(-8px); }
+      40% { transform: translateX(8px); }
+      60% { transform: translateX(-6px); }
+      80% { transform: translateX(6px); }
+    }
+    .unlock-keypad {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 10px;
+      margin: 10px 0 10px 0;
+    }
+    .unlock-key {
+      height: 58px;
+      border-radius: 14px;
+      border: 1.5px solid rgba(255, 255, 255, 0.22);
+      background: linear-gradient(180deg, rgba(30, 41, 59, 0.95), rgba(15, 23, 42, 0.98));
+      color: #f8fafc;
+      font-family: 'Segoe UI', -apple-system, BlinkMacSystemFont, 'Helvetica Neue', Arial, sans-serif;
+      font-size: 1.5rem;
+      font-weight: 900;
+      cursor: pointer;
+      user-select: none;
+      -webkit-tap-highlight-color: transparent;
+      touch-action: manipulation;
+      box-shadow: 0 4px 12px rgba(0, 0, 0, 0.35);
+      transition: transform 0.08s, border-color 0.1s, background 0.1s, box-shadow 0.1s;
+    }
+    .unlock-key:active {
+      transform: scale(0.93);
+      border-color: var(--cyan);
+      background: rgba(0, 242, 254, 0.28);
+      box-shadow: 0 0 18px rgba(0, 242, 254, 0.5);
+    }
+    .unlock-key-actions {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+      margin-top: 2px;
+    }
   </style>
 </head>
 <body>
@@ -933,26 +1011,29 @@
     </div>
   </div>
 
-  <!-- 浮動抽屜 3：主控解鎖彈窗 -->
+  <!-- 浮動抽屜 3：主控解鎖彈窗（8 鍵觸控鍵盤＋圓點遮罩，滿 4 碼秒解鎖） -->
   <div class="drawer-overlay" id="unlockModal" onclick="closeAllDrawers(event)">
-    <div class="drawer-content" onclick="event.stopPropagation()" style="max-width:380px; max-height:85vh; padding:22px;">
+    <div class="drawer-content" onclick="event.stopPropagation()" style="max-width:390px; max-height:90vh; padding:22px;">
       <div class="drawer-header">
         <div class="drawer-title" style="font-size:1.15rem;">🔒 解鎖主控操作權限</div>
         <button class="pill-btn" onclick="closeAllDrawers()">✕ 關閉</button>
       </div>
-      <p style="font-size:0.88rem; color:var(--text); line-height:1.5; margin:12px 0 16px 0;">
-        目前處於<strong>「🔒 觀賽模式」</strong>以防誤觸。若要進行觸控操作或切換遊戲模式，請輸入授權密碼：
+      <p style="font-size:0.86rem; color:var(--muted); line-height:1.45; margin:8px 0 4px 0; text-align:center;">
+        請直接點選 4 碼授權密碼（滿 4 碼自動解鎖）
       </p>
-      <div class="form-group">
-        <span class="form-label" style="text-align:center;">請輸入主控密碼</span>
-        <input type="text" class="form-input" id="unlockPassInput" maxlength="8" autocomplete="off" autocorrect="off" autocapitalize="characters" spellcheck="false" placeholder="請輸入 4 碼密碼" style="text-align:center; font-family:'Orbitron', monospace; font-size:1.4rem; letter-spacing:4px; text-transform:uppercase;" onkeydown="if(event.key==='Enter')confirmUnlockHost()">
+      <div class="unlock-dots" id="unlockDots">
+        <div class="unlock-dot" id="udot0">●</div>
+        <div class="unlock-dot" id="udot1">●</div>
+        <div class="unlock-dot" id="udot2">●</div>
+        <div class="unlock-dot" id="udot3">●</div>
       </div>
-      <div id="unlockErrorMsg" style="color:var(--red); font-size:0.82rem; font-weight:700; text-align:center; display:none; margin-bottom:8px;">
-        ❌ 密碼錯誤，請重新輸入！
+      <div id="unlockErrorMsg" style="color:var(--red); font-size:0.82rem; font-weight:700; text-align:center; min-height:1.25em; margin-bottom:2px;"></div>
+      <div class="unlock-keypad" id="unlockKeypad">
+        <div style="grid-column:1/-1; text-align:center; color:var(--muted); padding:20px 0;">⏳ 載入觸控鍵盤中...</div>
       </div>
-      <div style="display:flex; gap:10px; margin-top:8px;">
-        <button class="pill-btn" style="flex:1; justify-content:center;" onclick="closeAllDrawers()">取消</button>
-        <button class="pill-btn" style="flex:1; justify-content:center; background:linear-gradient(135deg,#00f2fe,#4facfe); color:#000; font-weight:900;" onclick="confirmUnlockHost()">🔓 確認解鎖</button>
+      <div class="unlock-key-actions">
+        <button class="pill-btn" style="justify-content:center; padding:10px; font-weight:800;" onclick="clearUnlockKeys()">↺ 清除</button>
+        <button class="pill-btn" style="justify-content:center; padding:10px; font-weight:800; border-color:var(--gold); color:var(--gold);" onclick="backspaceUnlockKey()">⌫ 退格</button>
       </div>
     </div>
   </div>
@@ -1109,34 +1190,152 @@
       }
     }
 
-    function openUnlockModal() {
-      closeAllDrawers();
-      if (!deviceChipId) checkWifiStatus();
-      const modal = document.getElementById('unlockModal');
-      const input = document.getElementById('unlockPassInput');
-      const err = document.getElementById('unlockErrorMsg');
-      if (err) {
-        err.innerText = '❌ 密碼錯誤，請重新輸入！';
-        err.style.display = 'none';
+    let unlockEntered = '';
+    let unlockLocked = false;
+    let unlockClearTimer = null;
+
+    function updateUnlockDotsUI(isErr) {
+      const dots = document.getElementById('unlockDots');
+      if (dots) {
+        dots.classList.toggle('error', !!isErr);
       }
-      if (input) {
-        input.value = '';
-        setTimeout(() => { try { input.focus(); } catch(e) {} }, 200);
+      for (let i = 0; i < 4; i++) {
+        const el = document.getElementById('udot' + i);
+        if (el) el.classList.toggle('filled', i < unlockEntered.length);
       }
-      if (modal) modal.classList.add('open');
     }
 
-    function normalizeUnlockCode(raw) {
-      return String(raw || '')
-        .replace(/[\uFF01-\uFF5E]/g, c => String.fromCharCode(c.charCodeAt(0) - 0xFEE0))
-        .replace(/\s+/g, '')
-        .toUpperCase();
+    // 依晶片 ID 決定性產生固定 8 顆不重複按鍵（密碼不重複字元 + 固定英數混合干擾字），再每次隨機洗牌位置！
+    // 防止學生開兩次視窗取交集反推密碼，亦不洩漏密碼是否有重複字元（如 3474）
+    function buildUnlockKeypadChars(chipId) {
+      const code = String(chipId || '').toUpperCase().replace(/[^0-9A-F]/g, '').slice(0, 4);
+      const unique = [];
+      for (let i = 0; i < code.length; i++) {
+        if (unique.indexOf(code[i]) < 0) unique.push(code[i]);
+      }
+
+      // 決定性亂數產生器（同一顆按鈕固定選出同一批干擾字）
+      let seed = (parseInt(code || 'A0C8', 16) ^ 0x5A3C) >>> 0;
+      const detRand = () => {
+        seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+        return seed / 4294967296;
+      };
+      const detShuffle = (arr) => {
+        for (let i = arr.length - 1; i > 0; i--) {
+          const j = Math.floor(detRand() * (i + 1));
+          const tmp = arr[i]; arr[i] = arr[j]; arr[j] = tmp;
+        }
+        return arr;
+      };
+
+      const remDigits = detShuffle('0123456789'.split('').filter(c => unique.indexOf(c) < 0));
+      const remLetters = detShuffle('ABCDEF'.split('').filter(c => unique.indexOf(c) < 0));
+
+      let digitCnt = unique.filter(c => c >= '0' && c <= '9').length;
+      let letterCnt = unique.length - digitCnt;
+      while (unique.length < 8) {
+        const pickLetter = (letterCnt <= digitCnt && remLetters.length > 0) || remDigits.length === 0;
+        if (pickLetter && remLetters.length > 0) {
+          unique.push(remLetters.shift());
+          letterCnt++;
+        } else if (remDigits.length > 0) {
+          unique.push(remDigits.shift());
+          digitCnt++;
+        } else {
+          break;
+        }
+      }
+
+      // 每次開啟視窗隨機洗牌按鍵位置
+      for (let i = unique.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        const tmp = unique[i]; unique[i] = unique[j]; unique[j] = tmp;
+      }
+      return unique;
+    }
+
+    function renderUnlockKeypad() {
+      const pad = document.getElementById('unlockKeypad');
+      if (!pad) return;
+      if (!deviceChipId) {
+        pad.innerHTML = '<div style="grid-column:1/-1; text-align:center; color:var(--cyan); padding:20px 0;">⏳ 正在取得裝置鍵盤...</div>';
+        return;
+      }
+      const keys = buildUnlockKeypadChars(deviceChipId);
+      pad.innerHTML = keys.map(ch =>
+        `<button type="button" class="unlock-key" onclick="pressUnlockKey('${ch}')">${ch}</button>`
+      ).join('');
+    }
+
+    function openUnlockModal() {
+      closeAllDrawers();
+      if (unlockClearTimer) { clearTimeout(unlockClearTimer); unlockClearTimer = null; }
+      unlockEntered = '';
+      unlockLocked = false;
+      updateUnlockDotsUI(false);
+
+      const modal = document.getElementById('unlockModal');
+      const err = document.getElementById('unlockErrorMsg');
+      if (err) err.innerText = '';
+      if (modal) modal.classList.add('open');
+
+      if (deviceChipId) {
+        renderUnlockKeypad();
+      } else {
+        renderUnlockKeypad();
+        fetch('/api/wifi/status')
+          .then(r => r.json())
+          .then(d => {
+            if (d && d.chip_id) {
+              deviceChipId = d.chip_id.toUpperCase();
+              renderUnlockKeypad();
+            } else if (err) {
+              err.innerText = '⚠️ 無法取得裝置驗證碼，請重新整理！';
+            }
+          })
+          .catch(() => {
+            if (err) err.innerText = '⚠️ 無法連線到按鈕，請確認 Wi-Fi 連線！';
+          });
+      }
+    }
+
+    function pressUnlockKey(ch) {
+      if (unlockLocked || unlockEntered.length >= 4) return;
+      const err = document.getElementById('unlockErrorMsg');
+      if (err) err.innerText = '';
+      if (audioCtx.state === 'suspended') audioCtx.resume();
+      unlockEntered += ch;
+      playTone(760 + unlockEntered.length * 110, 'sine', 0.04, 0.25);
+      updateUnlockDotsUI(false);
+      if (unlockEntered.length === 4) {
+        unlockLocked = true;
+        setTimeout(() => verifyAndUnlock(unlockEntered), 90);
+      }
+    }
+
+    function backspaceUnlockKey() {
+      if (unlockLocked || unlockEntered.length === 0) return;
+      unlockEntered = unlockEntered.slice(0, -1);
+      const err = document.getElementById('unlockErrorMsg');
+      if (err) err.innerText = '';
+      playTone(460, 'sine', 0.03, 0.18);
+      updateUnlockDotsUI(false);
+    }
+
+    function clearUnlockKeys() {
+      if (unlockLocked) return;
+      unlockEntered = '';
+      const err = document.getElementById('unlockErrorMsg');
+      if (err) err.innerText = '';
+      playTone(420, 'sine', 0.04, 0.18);
+      updateUnlockDotsUI(false);
     }
 
     function verifyAndUnlock(entered) {
       const err = document.getElementById('unlockErrorMsg');
       if (deviceChipId && entered === deviceChipId.toUpperCase()) {
         isHostUnlocked = true;
+        unlockLocked = false;
         try { sessionStorage.setItem('timer10s_unlocked', 'true'); } catch(e) {}
         closeAllDrawers();
         updateLockUI();
@@ -1145,42 +1344,33 @@
         setTimeout(() => playTone(1800, 'sine', 0.2, 0.5), 90);
         showToast('🎉 解鎖成功！已取得主控操作權限！');
       } else {
-        if (err) {
-          err.innerText = '❌ 密碼錯誤，請重新輸入！';
-          err.style.display = 'block';
-        }
-        playTone(200, 'sawtooth', 0.25, 0.6);
+        if (err) err.innerText = '❌ 密碼錯誤，請重新點選！';
+        updateUnlockDotsUI(true);
+        playTone(200, 'sawtooth', 0.22, 0.55);
+        unlockClearTimer = setTimeout(() => {
+          unlockClearTimer = null;
+          unlockEntered = '';
+          unlockLocked = false;
+          updateUnlockDotsUI(false);
+        }, 420);
       }
     }
 
-    function confirmUnlockHost() {
-      const input = document.getElementById('unlockPassInput');
-      const err = document.getElementById('unlockErrorMsg');
-      const entered = normalizeUnlockCode(input ? input.value : '');
-      if (!entered) {
-        if (err) { err.innerText = '❌ 請輸入 4 碼密碼！'; err.style.display = 'block'; }
-        return;
+    // 筆電實體鍵盤在解鎖視窗開啟時亦可直接輸入 0-9 / A-F / Backspace / Esc
+    document.addEventListener('keydown', function(e) {
+      const modal = document.getElementById('unlockModal');
+      if (!modal || !modal.classList.contains('open')) return;
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        closeAllDrawers();
+      } else if (e.key === 'Backspace') {
+        e.preventDefault();
+        backspaceUnlockKey();
+      } else if (/^[0-9a-fA-F]$/.test(e.key)) {
+        e.preventDefault();
+        pressUnlockKey(e.key.toUpperCase());
       }
-
-      // 若 iPad 尚未取回晶片驗證碼，即時向按鈕補抓後立刻比對！
-      if (!deviceChipId) {
-        if (err) { err.innerText = '⏳ 正在向裝置驗證中...'; err.style.display = 'block'; }
-        fetch('/api/wifi/status')
-          .then(r => r.json())
-          .then(d => {
-            if (d && d.chip_id) deviceChipId = d.chip_id.toUpperCase();
-            verifyAndUnlock(entered);
-          })
-          .catch(() => {
-            if (err) {
-              err.innerText = '⚠️ 無法連線到按鈕，請確認 iPad 已連上正確 Wi-Fi！';
-              err.style.display = 'block';
-            }
-          });
-        return;
-      }
-      verifyAndUnlock(entered);
-    }
+    }, true);
 
     const btnMode = document.getElementById('btnMode');
     const targetBanner = document.getElementById('targetBanner');
