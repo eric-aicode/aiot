@@ -4853,8 +4853,8 @@
     let vocabUsedSet = new Set();
     let vocabRng = Math.random;
 
-    // 模式 7 專用狀態 (拍 1 下 = 對 / 連拍 2 下 = 錯)
-    const TF_DOUBLE_TAP_MS = 260;
+    // 模式 7 專用狀態 (拍 1 下 = 對 / 連拍 2 下 = 錯，0.42 秒寬鬆雙擊窗貼合實體街機大按鈕行程)
+    const TF_DOUBLE_TAP_MS = 420;
     let tfCurWord = null;
     let tfShownZh = '';
     let tfIsMatch = true;

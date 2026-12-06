@@ -1676,10 +1676,12 @@ void loop() {
   // 18ms，徹底根除任何連擊彈跳！
   int pinVal = digitalRead(PIN_BUTTON);
   unsigned long lockoutMs = (currentGameMode == MODE_SPEED_TAPPER) ? 25
-                          : (currentGameMode == MODE_JETPACK)      ? 40
+                          : (currentGameMode == MODE_JETPACK ||
+                             currentGameMode == MODE_VOCAB_TF)     ? 40
                                                                    : 60;
   unsigned long releaseMs = (currentGameMode == MODE_SPEED_TAPPER) ? 8
-                          : (currentGameMode == MODE_JETPACK)      ? 12
+                          : (currentGameMode == MODE_JETPACK ||
+                             currentGameMode == MODE_VOCAB_TF)     ? 12
                                                                    : 18;
 
   if (btnPhysState == BTN_STATE_RELEASED) {
