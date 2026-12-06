@@ -60,7 +60,7 @@
 
 #define DNS_PORT 53
 #define MAX_SSE_CLIENTS 6
-#define CELEBRATE_MS 1000 // 定格慶祝與防連點空窗期 (1.0 秒)
+#define CELEBRATE_MS 1500 // 定格慶祝與防連點保護期 (1.5 秒，避免誤拍洗掉成績)
 
 // EEPROM 持久化 Wi-Fi 結構
 #define EEPROM_MAGIC 0x55AA10EC

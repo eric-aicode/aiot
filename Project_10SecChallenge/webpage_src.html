@@ -567,17 +567,18 @@
       background: linear-gradient(145deg, rgba(55, 10, 25, 0.95), rgba(24, 8, 16, 0.98));
     }
     .vocab-main-en {
-      font-family: 'Orbitron', system-ui, sans-serif;
-      font-size: clamp(2rem, 6.5vw, 4.6rem);
-      font-weight: 900;
+      font-family: 'Segoe UI', -apple-system, BlinkMacSystemFont, 'Helvetica Neue', Arial, 'Noto Sans TC', 'Microsoft JhengHei', sans-serif;
+      font-size: clamp(2.1rem, 6.5vw, 4.6rem);
+      font-weight: 800;
       color: #ffffff;
-      letter-spacing: 1px;
-      line-height: 1.1;
+      letter-spacing: 0.015em;
+      line-height: 1.15;
       word-break: break-word;
     }
     .vocab-main-zh {
+      font-family: 'Segoe UI', -apple-system, BlinkMacSystemFont, 'Helvetica Neue', Arial, 'Noto Sans TC', 'Microsoft JhengHei', sans-serif;
       font-size: clamp(1.6rem, 4.8vw, 3.4rem);
-      font-weight: 900;
+      font-weight: 800;
       color: var(--gold);
       line-height: 1.2;
     }
@@ -614,8 +615,9 @@
       display: flex;
       align-items: center;
       gap: 12px;
-      font-size: clamp(1.15rem, 3vw, 2.15rem);
-      font-weight: 900;
+      font-family: 'Segoe UI', -apple-system, BlinkMacSystemFont, 'Helvetica Neue', Arial, 'Noto Sans TC', 'Microsoft JhengHei', sans-serif;
+      font-size: clamp(1.2rem, 3vw, 2.2rem);
+      font-weight: 800;
       color: #cbd5e1;
       transition: transform 0.1s, border-color 0.1s, box-shadow 0.1s, background 0.1s;
     }
@@ -665,7 +667,8 @@
       background: rgba(255, 0, 85, 0.15);
       border: 1px solid rgba(255, 0, 85, 0.4);
       color: #fecdd3;
-      font-size: clamp(0.82rem, 1.6vw, 1.02rem);
+      font-family: 'Segoe UI', -apple-system, BlinkMacSystemFont, 'Helvetica Neue', Arial, 'Noto Sans TC', 'Microsoft JhengHei', sans-serif;
+      font-size: clamp(0.85rem, 1.65vw, 1.05rem);
       font-weight: 700;
     }
 
@@ -989,6 +992,33 @@
     let isHostUnlocked = false;
     try { isHostUnlocked = sessionStorage.getItem('timer10s_unlocked') === 'true'; } catch(e) {}
     let toastTimer = null;
+    const RESULT_COOLDOWN_MS = 1500; // 🔒 全遊戲統一 1.5 秒成績保護期，滿 1.5 秒後拍 1 下歸零待機、再拍開局
+    let cooldownHintTimer = null;
+
+    function clearCooldownHintTimer() {
+      if (cooldownHintTimer) {
+        clearTimeout(cooldownHintTimer);
+        cooldownHintTimer = null;
+      }
+    }
+
+    function startResultCooldownHint(modeId, readyHtml) {
+      clearCooldownHintTimer();
+      bottomHint.className = 'bottom-hint locked';
+      bottomHint.innerHTML = '<span>🔒 成績結算保護中... (1.5s)</span>';
+      cooldownHintTimer = setTimeout(() => {
+        cooldownHintTimer = null;
+        if (currentGameMode !== modeId) return;
+        const stillOver = (modeId === 3 && isDinoOver) ||
+                          (modeId === 5 && stackerState === 'OVER') ||
+                          (modeId === 6 && jetpackState === 'OVER') ||
+                          ((modeId === 7 || modeId === 8) && vocabState === 'OVER');
+        if (stillOver) {
+          bottomHint.className = 'bottom-hint wait-reset';
+          bottomHint.innerHTML = readyHtml || '<span>🔄 拍擊按鈕 歸零準備</span>';
+        }
+      }, RESULT_COOLDOWN_MS);
+    }
 
     function showToast(msg) {
       const t = document.getElementById('spectatorToast');
@@ -1183,6 +1213,7 @@
       if (cliffLoopId) cancelAnimationFrame(cliffLoopId);
       if (stackerLoopId) cancelAnimationFrame(stackerLoopId);
       if (jetpackLoopId) cancelAnimationFrame(jetpackLoopId);
+      clearCooldownHintTimer();
       stopVocabLoops();
       jetpackThrust = false;
 
@@ -1748,7 +1779,7 @@
         }
 
         bottomHint.className = 'bottom-hint locked';
-        bottomHint.innerHTML = '<span>⚡ 定格結算中... (1s)</span>';
+        bottomHint.innerHTML = '<span>🔒 成績結算保護中... (1.5s)</span>';
       }
       else if (data.type === 'DINO_JUMP') {
         if (currentGameMode === 3) {
@@ -2449,8 +2480,14 @@
 
     function dinoJump() {
       if (currentGameMode !== 3) return;
-      if (isDinoOver || !isDinoRunning) {
-        if (isDinoOver && (performance.now() - dinoGameOverTime < 500)) return; // 死亡 500ms 內防誤觸重開
+      if (isDinoOver) {
+        if (performance.now() - dinoGameOverTime < RESULT_COOLDOWN_MS) return; // 🔒 1.5s 成績保護
+        clearCooldownHintTimer();
+        initDinoGame();
+        playTone(800, 'sine', 0.06, 0.25);
+        return;
+      }
+      if (!isDinoRunning) {
         startDinoGame();
         return;
       }
@@ -2634,8 +2671,7 @@
       else if (finalScore >= 100)  rank = '新手破殼';
 
       addRecord(3, finalScore, rank, rank);
-      bottomHint.className = 'bottom-hint wait-reset';
-      bottomHint.innerHTML = `<span>💥 GAME OVER (${finalScore} 分)！拍擊實體按鈕重新起跑！</span>`;
+      startResultCooldownHint(3, `<span>🔄 ${finalScore} 分！拍擊按鈕 歸零準備</span>`);
     }
 
     function stepDinoPhysics() {
@@ -3581,8 +3617,10 @@
         return;
       }
       if (stackerState === 'OVER') {
-        if (performance.now() - stackerOverTime < 500) return;
-        startStackerGame();
+        if (performance.now() - stackerOverTime < RESULT_COOLDOWN_MS) return; // 🔒 1.5s 成績保護
+        clearCooldownHintTimer();
+        initStackerGame();
+        playTone(800, 'sine', 0.06, 0.25);
         return;
       }
       if (stackerState !== 'PLAYING' || !stackerActive) return;
@@ -3620,8 +3658,7 @@
         } else {
           playExplosion();
         }
-        bottomHint.className = 'bottom-hint wait-reset';
-        bottomHint.innerHTML = `<span>🏗️ 堆出 ${stackerFloors} 層 (${rank})！拍擊按鈕再戰！</span>`;
+        startResultCooldownHint(5, `<span>🔄 堆出 ${stackerFloors} 層！拍擊按鈕 歸零準備</span>`);
         return;
       }
 
@@ -4068,8 +4105,10 @@
         return;
       }
       if (jetpackState === 'OVER') {
-        if (performance.now() - jetpackOverTime < 550) return;
-        startJetpackGame();
+        if (performance.now() - jetpackOverTime < RESULT_COOLDOWN_MS) return; // 🔒 1.5s 成績保護
+        clearCooldownHintTimer();
+        initJetpackGame();
+        playTone(800, 'sine', 0.06, 0.25);
         return;
       }
       // 🚀 Flappy 街機拍擊推進：每拍一下輕快向上噴射一小段！
@@ -4129,8 +4168,7 @@
       } else {
         playExplosion();
       }
-      bottomHint.className = 'bottom-hint wait-reset';
-      bottomHint.innerHTML = `<span>💥 飛行 ${jetpackScore} m (${rank})！拍擊按鈕重飛！</span>`;
+      startResultCooldownHint(6, `<span>🔄 飛行 ${jetpackScore} m！拍擊按鈕 歸零準備</span>`);
     }
 
     function stepJetpackPhysics() {
@@ -5131,8 +5169,7 @@
         triggerCelebrationFX('godlike');
         playTone(784, 'triangle', 0.22, 0.4);
       }
-      bottomHint.className = 'bottom-hint wait-reset';
-      bottomHint.innerHTML = `<span>📚 答對 ${vocabScore} 題 (${rank})！拍擊實體按鈕再挑戰一局！</span>`;
+      startResultCooldownHint(currentGameMode, `<span>🔄 答對 ${vocabScore} 題！拍擊按鈕 歸零準備</span>`);
     }
 
     function vocabHandleAction(seed) {
@@ -5142,8 +5179,10 @@
         return;
       }
       if (vocabState === 'OVER') {
-        if (performance.now() - vocabOverTime < 650) return;
-        startVocabRound(seed);
+        if (performance.now() - vocabOverTime < RESULT_COOLDOWN_MS) return; // 🔒 1.5s 成績保護
+        clearCooldownHintTimer();
+        initVocabMode(currentGameMode);
+        playTone(800, 'sine', 0.06, 0.25);
         return;
       }
       if (vocabState === 'PLAYING') {
