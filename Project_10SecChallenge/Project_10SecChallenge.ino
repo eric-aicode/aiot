@@ -37,7 +37,7 @@
   ================================================================================
 */
 
-#include "vocab_2000.h"
+#include "vocab_2000_gz.h"
 #include "webpage.h"
 #include <Arduino.h>
 #include <DNSServer.h>
@@ -569,7 +569,11 @@ void handleRoot() {
         "<HTML><HEAD><TITLE>Success</TITLE></HEAD><BODY>Success</BODY></HTML>");
     return;
   }
-  server.send_P(200, "text/html", PAGE_HTML);
+  server.sendHeader("Content-Encoding", "gzip");
+  server.sendHeader("Cache-Control", "no-cache");
+  server.sendHeader("Connection", "close");
+  server.send_P(200, "text/html; charset=utf-8",
+                reinterpret_cast<const char *>(PAGE_HTML_GZ), PAGE_HTML_GZ_LEN);
 }
 
 void handleVirtualButton() {
@@ -588,8 +592,12 @@ void handleVirtualButton() {
 }
 
 void handleVocabData() {
+  server.sendHeader("Content-Encoding", "gzip");
   server.sendHeader("Cache-Control", "public, max-age=86400");
-  server.send_P(200, "text/plain; charset=utf-8", VOCAB_2000_DATA);
+  server.sendHeader("Connection", "close");
+  server.send_P(200, "text/plain; charset=utf-8",
+                reinterpret_cast<const char *>(VOCAB_2000_GZ),
+                VOCAB_2000_GZ_LEN);
 }
 
 void handleSetMode() {

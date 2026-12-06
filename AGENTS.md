@@ -8,9 +8,10 @@
 
 目前主力維護專案為 **`Project_10SecChallenge/`**（九合一單鍵競技場，ESP8266 Wemos D1 Mini）：
 
-- `Project_10SecChallenge/Project_10SecChallenge.ino`：ESP8266 韌體主程式（按鍵狀態機、SSE 推送、`/api/vocab` 單字串流、雙模 AP+STA Wi-Fi、4 碼 mDNS、長按 8 秒雲端 OTA、不拆盒診斷 API）
-- `Project_10SecChallenge/webpage.h`：內嵌於 `PROGMEM` 的完整單頁前端 HTML/CSS/JS（九種遊戲模式 + 9 模式快選面板 + 跨載具 60Hz 固定物理步長 + 觀戰鎖定 + 雲端/本機 OTA UI）
-- `Project_10SecChallenge/vocab_2000.h`：108 課綱國中英文 2,000 分級單字庫（存於 Flash `PROGMEM`，0 byte 動態 RAM，由 `/api/vocab` 按需快取載入）
+- `Project_10SecChallenge/Project_10SecChallenge.ino`：ESP8266 韌體主程式（按鍵狀態機、SSE 推送、Gzip 極速首頁與 `/api/vocab` 單字串流、雙模 AP+STA Wi-Fi、4 碼 mDNS、長按 8 秒雲端 OTA、不拆盒診斷 API）
+- `Project_10SecChallenge/webpage_src.html`：前端 HTML/CSS/JS **可編輯原始碼**（九種遊戲模式 + 9 模式快選面板 + 跨載具 60Hz 固定物理步長 + 觀戰鎖定 + 雲端/本機 OTA UI）
+- `Project_10SecChallenge/webpage.h`：由 `node tools/pack_assets.js` 自動壓縮產生之 **Gzip 二進位 `PROGMEM` 標頭檔**（約 40KB，載入快 4~5 倍，**修改前端請一律改 `webpage_src.html` 後執行打包**）
+- `Project_10SecChallenge/vocab_2000.h` / `vocab_2000_gz.h`：108 課綱國中英文 2,000 分級單字庫原始檔與 Gzip 壓縮檔（約 15KB，存於 Flash `PROGMEM`，0 byte 動態 RAM）
 - `Project_10SecChallenge/firmware_10SecChallenge.bin`：給裝置 GitHub 雲端一鍵 OTA 下載的已編譯韌體檔案（**每次正式改版都必須同步更新此檔案並推上 `main`**）
 - **五合一穩定備份版**：`history/Project_10SecChallenge_v5_backup/`（2026-12-06 升級七合一前留存之 Commit `b035672` 完整原始碼與已編譯 `.bin`，詳見內附 `BACKUP_INFO.md`）
 - GitHub 倉庫：`https://github.com/eric-aicode/aiot.git`（預設分支 `main`）
@@ -72,9 +73,9 @@
 
 ### AI 執行編譯與檢查指令（Windows PowerShell）
 
-1. **驗證 `webpage.h` 內嵌 JavaScript 語法（必做！）**：
+1. **驗證前端 JavaScript 語法並執行 Gzip 打包（必做！）**：
    ```powershell
-   node -e "const fs=require('fs'); const s=fs.readFileSync('Project_10SecChallenge/webpage.h','utf8'); const m=s.match(/<script>([\s\S]*?)<\/script>/); new Function(m[1]); console.log('JS SYNTAX OK!');"
+   node tools/pack_assets.js
    ```
 2. **使用標準安全 FQBN 編譯並覆蓋 OTA `.bin`**：
    ```powershell
