@@ -12,7 +12,7 @@ const char PAGE_HTML[] PROGMEM = R"rawliteral(
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <meta name="apple-mobile-web-app-title" content="10秒競技場">
-  <title>ArenaPod 五合一單鍵競技場</title>
+  <title>ArenaPod 七合一單鍵競技場</title>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Orbitron:wght@700;900&display=swap" media="print" onload="this.media='all'">
   <noscript><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Orbitron:wght@700;900&display=swap"></noscript>
   <style>
@@ -531,6 +531,26 @@ const char PAGE_HTML[] PROGMEM = R"rawliteral(
       </div>
     </div>
 
+    <!-- 視圖 5：🏗️ 極限摩天疊疊樂 (Tower Stacker) -->
+    <div id="boxStacker" style="display:none; width:100%; max-width:min(960px, 96vw); flex-direction:column; align-items:center; gap:8px;">
+      <div style="width:100%; display:flex; justify-content:space-between; align-items:center; font-family:'Orbitron', monospace; font-size:clamp(0.95rem, 2.2vw, 1.5rem); font-weight:700; color:#94a3b8; padding:0 12px; letter-spacing:1px;">
+        <span>🏆 HI <strong id="stackerHighScore" style="color:#00f2fe;">00</strong></span>
+        <span id="stackerComboBadge" style="color:#ffb703; font-size:0.9em; min-height:1.2em;"></span>
+        <span>層數 <strong id="stackerCurrentScore" style="color:#00ff87; font-size:1.15em;">00</strong></span>
+      </div>
+      <canvas id="stackerCanvas" width="800" height="440" style="width:100%; max-height:66vh; height:auto; background:#070c18; border:2px solid #1e293b; border-radius:14px; box-shadow:0 12px 36px rgba(0,0,0,0.85); touch-action:none; display:block;"></canvas>
+    </div>
+
+    <!-- 視圖 6：🚀 噴射背包穿洞 (Jetpack Cave) -->
+    <div id="boxJetpack" style="display:none; width:100%; max-width:min(1280px, 98vw); flex-direction:column; align-items:center; gap:8px;">
+      <div style="width:100%; display:flex; justify-content:space-between; align-items:center; font-family:'Orbitron', monospace; font-size:clamp(0.95rem, 2.2vw, 1.5rem); font-weight:700; color:#94a3b8; padding:0 12px; letter-spacing:1px;">
+        <span>🏆 HI <strong id="jetpackHighScore" style="color:#00f2fe;">00000</strong></span>
+        <span id="jetpackStatusBadge" style="color:#ffb703; font-size:0.85em;">HOLD = 🔥 噴射上升</span>
+        <span>距離 <strong id="jetpackCurrentScore" style="color:#00ff87; font-size:1.15em;">00000</strong></span>
+      </div>
+      <canvas id="jetpackCanvas" width="800" height="300" style="width:100%; max-height:64vh; height:auto; background:#070c18; border:2px solid #1e293b; border-radius:14px; box-shadow:0 12px 36px rgba(0,0,0,0.85); touch-action:none; display:block;"></canvas>
+    </div>
+
     <!-- 定格結算資訊 -->
     <div class="result-overlay">
       <div class="delta-display" id="deltaDisplay">--</div>
@@ -671,7 +691,9 @@ const char PAGE_HTML[] PROGMEM = R"rawliteral(
       { id: 1, name: '⚡ 十秒手速狂拍', hint: '⚡ 倒數 <strong>10.0 秒</strong> 瘋狂狂拍！', lbKey: 'tapper10s_lb', lbTitle: '⚡ 今日手速榜 (Top 5)' },
       { id: 2, name: '🤠 閃電神經對決', hint: '⚠️ 屏息等待信號... <strong>見綠光暴閃瞬間拔槍！</strong>', lbKey: 'lightning10s_lb', lbTitle: '🤠 閃電牛仔榜 (Top 5)' },
       { id: 3, name: '🦖 經典單鍵小恐龍', hint: '🦖 拍擊實體按鈕 <strong>跳躍閃避障礙物！</strong>', lbKey: 'dino10s_lb', lbTitle: '🦖 恐龍跑酷榜 (Top 5)' },
-      { id: 4, name: '🏎️ 懸崖勒馬極限煞車', hint: '🏎️ 第 1 拍<strong>油門狂飆</strong>！第 2 拍<strong>死命極限踩煞車！</strong>', lbKey: 'cliff10s_lb', lbTitle: '🏎️ 懸崖車神榜 (Top 5)' }
+      { id: 4, name: '🏎️ 懸崖勒馬極限煞車', hint: '🏎️ 第 1 拍<strong>油門狂飆</strong>！第 2 拍<strong>死命極限踩煞車！</strong>', lbKey: 'cliff10s_lb', lbTitle: '🏎️ 懸崖車神榜 (Top 5)' },
+      { id: 5, name: '🏗️ 極限摩天疊疊樂', hint: '🏗️ 精準拍擊落下 <strong>層層堆出最高摩天樓！</strong>', lbKey: 'stacker10s_lb', lbTitle: '🏗️ 摩天大樓榜 (Top 5)' },
+      { id: 6, name: '🚀 噴射背包穿洞', hint: '🚀 <strong>按住按鈕點火上升 · 放開下墜</strong> 穿梭雷射洞穴！', lbKey: 'jetpack10s_lb', lbTitle: '🚀 噴射飛俠榜 (Top 5)' }
     ];
     let currentGameMode = 0;
 
@@ -787,7 +809,7 @@ const char PAGE_HTML[] PROGMEM = R"rawliteral(
     window.addEventListener('resize', resizeCanvas);
     resizeCanvas();
 
-    // 輪流切換 5 種遊戲模式 (需主控權限)
+    // 輪流切換 7 種遊戲模式 (需主控權限)
     function cycleGameMode() {
       if (!isHostUnlocked) {
         showToast('🔒 觀賽模式已鎖定模式切換，請先輸入密碼解鎖！');
@@ -801,11 +823,16 @@ const char PAGE_HTML[] PROGMEM = R"rawliteral(
     }
 
     function switchUIMode(mode) {
+      if (mode < 0 || mode >= MODES.length) mode = 0;
       currentGameMode = mode;
       currentState = STATE_READY;
       currentHits = 0;
       if (animFrameId) cancelAnimationFrame(animFrameId);
       if (dinoLoopId) cancelAnimationFrame(dinoLoopId);
+      if (cliffLoopId) cancelAnimationFrame(cliffLoopId);
+      if (stackerLoopId) cancelAnimationFrame(stackerLoopId);
+      if (jetpackLoopId) cancelAnimationFrame(jetpackLoopId);
+      jetpackThrust = false;
 
       const m = MODES[mode];
       btnMode.innerHTML = '🎮 模式: ' + m.name;
@@ -815,22 +842,25 @@ const char PAGE_HTML[] PROGMEM = R"rawliteral(
 
       const resultOverlay = document.querySelector('.result-overlay');
       const boxCliff = document.getElementById('boxCliff');
+      const boxStacker = document.getElementById('boxStacker');
+      const boxJetpack = document.getElementById('boxJetpack');
+
+      boxTimeLord.style.display = 'none';
+      boxSingleDigits.style.display = 'none';
+      boxDino.style.display = 'none';
+      if (boxCliff) boxCliff.style.display = 'none';
+      if (boxStacker) boxStacker.style.display = 'none';
+      if (boxJetpack) boxJetpack.style.display = 'none';
 
       if (mode === 0) {
         // 模式 0：十秒停秒 (Time Lord)
         boxTimeLord.style.display = 'inline-flex';
-        boxSingleDigits.style.display = 'none';
-        boxDino.style.display = 'none';
-        if (boxCliff) boxCliff.style.display = 'none';
         resultOverlay.style.display = 'flex';
         updateDigitSlots(0);
         boxTimeLord.className = 'giant-digits font-sci-fi idle';
       } else if (mode === 1 || mode === 2) {
         // 模式 1 / 2：單一超巨大字體
-        boxTimeLord.style.display = 'none';
         boxSingleDigits.style.display = 'block';
-        boxDino.style.display = 'none';
-        if (boxCliff) boxCliff.style.display = 'none';
         resultOverlay.style.display = 'flex';
         boxSingleDigits.className = 'single-huge-digits font-sci-fi idle';
 
@@ -838,20 +868,24 @@ const char PAGE_HTML[] PROGMEM = R"rawliteral(
         else if (mode === 2) boxSingleDigits.innerText = '--.---';
       } else if (mode === 3) {
         // 模式 3：🦖 經典單鍵離線小恐龍
-        boxTimeLord.style.display = 'none';
-        boxSingleDigits.style.display = 'none';
         boxDino.style.display = 'flex';
-        if (boxCliff) boxCliff.style.display = 'none';
         resultOverlay.style.display = 'none';
         initDinoGame();
       } else if (mode === 4) {
         // 模式 4：🏎️ 懸崖勒馬極限煞車
-        boxTimeLord.style.display = 'none';
-        boxSingleDigits.style.display = 'none';
-        boxDino.style.display = 'none';
         if (boxCliff) boxCliff.style.display = 'flex';
         resultOverlay.style.display = 'none';
         initCliffGame();
+      } else if (mode === 5) {
+        // 模式 5：🏗️ 極限摩天疊疊樂
+        if (boxStacker) boxStacker.style.display = 'flex';
+        resultOverlay.style.display = 'none';
+        initStackerGame();
+      } else if (mode === 6) {
+        // 模式 6：🚀 噴射背包穿洞
+        if (boxJetpack) boxJetpack.style.display = 'flex';
+        resultOverlay.style.display = 'none';
+        initJetpackGame();
       }
 
       deltaDisplay.innerText = '--';
@@ -861,6 +895,8 @@ const char PAGE_HTML[] PROGMEM = R"rawliteral(
       bottomHint.className = 'bottom-hint';
       bottomHint.innerHTML = (mode === 3) ? '<span>🦖 拍擊實體大按鈕起跑跳躍！</span>' :
                              (mode === 4) ? '<span>🏎️ 第 1 拍起跑狂飆 · 第 2 拍急煞！</span>' :
+                             (mode === 5) ? '<span>🏗️ 拍擊實體大按鈕 精準落下堆疊！</span>' :
+                             (mode === 6) ? '<span>🚀 按住按鈕噴射上升 · 放開重力下墜！</span>' :
                              '<span>🔘 拍擊實體大按鈕開始！</span>';
       playTone(700, 'sine', 0.08, 0.25);
     }
@@ -1053,8 +1089,8 @@ const char PAGE_HTML[] PROGMEM = R"rawliteral(
         if (e.cancelable) e.preventDefault(); // 阻止平板合成二次 click 與手勢放大
       }
       const now = performance.now();
-      // 手速狂拍模式支援 40 CPS (間隔 25ms)；其他遊戲模式 100ms 嚴格防抖
-      const minInterval = (currentGameMode === 1) ? 25 : 100;
+      // 手速狂拍模式支援 40 CPS (間隔 25ms)；噴射背包 35ms 支援靈敏點放；其他遊戲模式 100ms 嚴格防抖
+      const minInterval = (currentGameMode === 1) ? 25 : (currentGameMode === 6) ? 35 : 100;
       if (now - lastTapTimestamp < minInterval) return;
       lastTapTimestamp = now;
 
@@ -1101,6 +1137,12 @@ const char PAGE_HTML[] PROGMEM = R"rawliteral(
           return;
         }
         handleCliffTap();
+      } else if (currentGameMode === 5) {
+        stackerAction();
+        return;
+      } else if (currentGameMode === 6) {
+        jetpackPress();
+        return;
       }
       sendButtonTrigger(1);
     }
@@ -1111,21 +1153,25 @@ const char PAGE_HTML[] PROGMEM = R"rawliteral(
         const active = document.activeElement;
         if (active && (active.tagName === 'INPUT' || active.tagName === 'TEXTAREA' || active.tagName === 'SELECT')) return;
         e.preventDefault();
+        if (e.repeat) return; // 防止按住空白鍵時 OS 自動連發干擾小恐龍/噴射背包
         handleTapScreen();
       }
     });
 
-    // 🦖 放開按鍵/螢幕監聽：支援小恐龍跳低與跳高 (放開即截斷跳躍)
-    window.addEventListener('pointerup', function(e) {
+    // 🦖 / 🚀 放開按鍵/螢幕監聽：支援小恐龍跳低與跳高、噴射背包放開關閉噴射
+    function handlePointerRelease() {
       if (currentGameMode === 3) {
         dinoRelease();
+      } else if (currentGameMode === 6) {
+        jetpackRelease();
       }
-    });
+    }
+    window.addEventListener('pointerup', handlePointerRelease);
+    window.addEventListener('pointercancel', handlePointerRelease);
+    window.addEventListener('blur', handlePointerRelease);
     window.addEventListener('keyup', function(e) {
       if (e.code === 'Space' || e.key === ' ' || e.code === 'Enter') {
-        if (currentGameMode === 3) {
-          dinoRelease();
-        }
+        handlePointerRelease();
       }
     });
 
@@ -1351,6 +1397,21 @@ const char PAGE_HTML[] PROGMEM = R"rawliteral(
       else if (data.type === 'CLIFF_TIMEOUT') {
         if (currentGameMode === 4) {
           cliffTimeout();
+        }
+      }
+      else if (data.type === 'STACK_DROP') {
+        if (currentGameMode === 5) {
+          stackerAction();
+        }
+      }
+      else if (data.type === 'JETPACK_ON') {
+        if (currentGameMode === 6) {
+          jetpackPress();
+        }
+      }
+      else if (data.type === 'JETPACK_OFF') {
+        if (currentGameMode === 6) {
+          jetpackRelease();
         }
       }
       else if (data.type === 'WAIT_RESET') {
@@ -1664,6 +1725,12 @@ const char PAGE_HTML[] PROGMEM = R"rawliteral(
           if (a.status !== 'BUSTED' && b.status === 'BUSTED') return -1;
           return parseFloat(a.distCm) - parseFloat(b.distCm);
         });
+      } else if (mode === 5) { // 摩天疊疊樂 (層數越高越好)
+        lb.push({ floors: p1, perfects: p2, rank: rank, timeStr: nowStr });
+        lb.sort((a,b) => b.floors - a.floors || b.perfects - a.perfects);
+      } else if (mode === 6) { // 噴射背包穿洞 (分數越高越好)
+        lb.push({ score: p1, rank: p2, timeStr: nowStr });
+        lb.sort((a,b) => b.score - a.score);
       }
 
       if (lb.length > 5) lb = lb.slice(0, 5);
@@ -1724,6 +1791,22 @@ const char PAGE_HTML[] PROGMEM = R"rawliteral(
             <div class="record-item">
               <span style="font-weight:900; color:var(--gold); width:28px;">${medal}</span>
               <span style="font-family:'Orbitron'; font-weight:900; color:${distColor};">${text}</span>
+              <span style="font-family:'Orbitron'; font-size:0.85rem; color:var(--green);">${r.rank}</span>
+              <span style="font-size:0.75rem; color:var(--muted);">${r.timeStr}</span>
+            </div>`;
+        } else if (currentGameMode === 5) {
+          html += `
+            <div class="record-item">
+              <span style="font-weight:900; color:var(--gold); width:28px;">${medal}</span>
+              <span style="font-family:'Orbitron'; font-weight:900; color:var(--green);">${r.floors} 層</span>
+              <span style="font-family:'Orbitron'; font-size:0.82rem; color:var(--gold);">✨${r.perfects || 0}完美 · ${r.rank}</span>
+              <span style="font-size:0.75rem; color:var(--muted);">${r.timeStr}</span>
+            </div>`;
+        } else if (currentGameMode === 6) {
+          html += `
+            <div class="record-item">
+              <span style="font-weight:900; color:var(--gold); width:28px;">${medal}</span>
+              <span style="font-family:'Orbitron'; font-weight:900; color:var(--cyan);">${r.score} m</span>
               <span style="font-family:'Orbitron'; font-size:0.85rem; color:var(--green);">${r.rank}</span>
               <span style="font-size:0.75rem; color:var(--muted);">${r.timeStr}</span>
             </div>`;
@@ -2952,6 +3035,989 @@ const char PAGE_HTML[] PROGMEM = R"rawliteral(
         cliffCtx.arc(e.x, e.y, e.r * (1 - e.life / e.maxLife), 0, Math.PI * 2);
         cliffCtx.fill();
       });
+    }
+
+    // ==========================================================================
+    // 🏗️ 模式 5：極限摩天疊疊樂 (Tower Stacker · 60Hz 固定物理步長)
+    // ==========================================================================
+    const stackerCanvas = document.getElementById('stackerCanvas');
+    const stackerCtx = stackerCanvas ? stackerCanvas.getContext('2d') : null;
+    const stackerHighScoreEl = document.getElementById('stackerHighScore');
+    const stackerCurrentScoreEl = document.getElementById('stackerCurrentScore');
+    const stackerComboBadge = document.getElementById('stackerComboBadge');
+
+    const STACKER_COLORS = [
+      '#00f2fe', '#00ff87', '#38bdf8', '#a855f7',
+      '#ec4899', '#ffb703', '#ff7b00', '#22d3ee'
+    ];
+    const STACK_BASE_W = 260;
+    const STACK_BLOCK_H = 30;
+    const STACK_BASE_Y = 390;
+
+    let stackerHiScore = parseInt(localStorage.getItem('stacker10s_hi') || '0', 10);
+    let stackerLoopId = null;
+    let stackerState = 'READY'; // READY | PLAYING | OVER
+    let stackerBlocks = [];
+    let stackerActive = null;
+    let stackerDebris = [];
+    let stackerPopups = [];
+    let stackerFloors = 0;
+    let stackerCombo = 0;
+    let stackerPerfectTotal = 0;
+    let stackerCameraY = 0;
+    let stackerTargetCamY = 0;
+    let stackerOverTime = 0;
+    let stackerLastFrameTime = 0;
+    let stackerAccumulator = 0;
+
+    function fillRoundRectSafe(ctx, x, y, w, h, r) {
+      const rr = Math.min(r, w / 2, h / 2);
+      ctx.beginPath();
+      if (ctx.roundRect) {
+        ctx.roundRect(x, y, w, h, rr);
+      } else {
+        ctx.rect(x, y, w, h);
+      }
+      ctx.fill();
+    }
+
+    function getStackerRank(floors) {
+      if (floors >= 40) return '摩天帝王 (GODLIKE!)';
+      if (floors >= 28) return '建築神手 (MASTER)';
+      if (floors >= 18) return '精準工匠 (PRO)';
+      if (floors >= 10) return '穩健營造 (GOOD)';
+      if (floors >= 5)  return '施工新手 (ROOKIE)';
+      return '歪樓學徒 (TRY AGAIN)';
+    }
+
+    function updateStackerHUD() {
+      if (stackerHighScoreEl) stackerHighScoreEl.innerText = String(stackerHiScore).padStart(2, '0');
+      if (stackerCurrentScoreEl) stackerCurrentScoreEl.innerText = String(stackerFloors).padStart(2, '0');
+      if (stackerComboBadge) {
+        stackerComboBadge.innerText = stackerCombo >= 2 ? `🔥 PERFECT x${stackerCombo}` : '';
+      }
+    }
+
+    function spawnNextStackBlock() {
+      const prev = stackerBlocks[stackerBlocks.length - 1];
+      const level = stackerBlocks.length;
+      const fromLeft = (level % 2 === 1);
+      const speed = Math.min(3.5 + level * 0.24, 9.6);
+      const color = STACKER_COLORS[level % STACKER_COLORS.length];
+      stackerActive = {
+        x: fromLeft ? 20 : (800 - prev.w - 20),
+        y: prev.y - STACK_BLOCK_H,
+        w: prev.w,
+        h: STACK_BLOCK_H,
+        vx: fromLeft ? speed : -speed,
+        color: color
+      };
+      // 當堆疊超過 7 層時鏡頭平順上移
+      const desiredScreenY = 230;
+      const targetCam = Math.max(0, desiredScreenY - stackerActive.y);
+      stackerTargetCamY = targetCam;
+    }
+
+    function initStackerGame() {
+      if (stackerLoopId) { cancelAnimationFrame(stackerLoopId); stackerLoopId = null; }
+      stackerState = 'READY';
+      stackerFloors = 0;
+      stackerCombo = 0;
+      stackerPerfectTotal = 0;
+      stackerDebris = [];
+      stackerPopups = [];
+      stackerCameraY = 0;
+      stackerTargetCamY = 0;
+      stackerBlocks = [{
+        x: (800 - STACK_BASE_W) / 2,
+        y: STACK_BASE_Y,
+        w: STACK_BASE_W,
+        h: STACK_BLOCK_H + 14,
+        color: '#334155',
+        isBase: true
+      }];
+      stackerActive = null;
+      updateStackerHUD();
+      drawStackerScene();
+
+      if (stackerCtx) {
+        stackerCtx.save();
+        stackerCtx.fillStyle = 'rgba(7, 12, 24, 0.72)';
+        fillRoundRectSafe(stackerCtx, 170, 145, 460, 110, 14);
+        stackerCtx.fillStyle = '#00f2fe';
+        stackerCtx.font = 'bold 26px "Orbitron", sans-serif';
+        stackerCtx.textAlign = 'center';
+        stackerCtx.fillText('TOWER STACKER', 400, 190);
+        stackerCtx.fillStyle = '#e2e8f0';
+        stackerCtx.font = 'bold 18px system-ui, sans-serif';
+        stackerCtx.fillText('拍擊實體大按鈕 開始堆疊摩天大樓！', 400, 228);
+        stackerCtx.restore();
+      }
+      bottomHint.className = 'bottom-hint';
+      bottomHint.innerHTML = '<span>🏗️ 拍擊實體大按鈕 開始堆疊！</span>';
+    }
+
+    function startStackerGame() {
+      stackerState = 'PLAYING';
+      stackerFloors = 0;
+      stackerCombo = 0;
+      stackerPerfectTotal = 0;
+      stackerDebris = [];
+      stackerPopups = [];
+      stackerCameraY = 0;
+      stackerTargetCamY = 0;
+      stackerBlocks = [{
+        x: (800 - STACK_BASE_W) / 2,
+        y: STACK_BASE_Y,
+        w: STACK_BASE_W,
+        h: STACK_BLOCK_H + 14,
+        color: '#334155',
+        isBase: true
+      }];
+      spawnNextStackBlock();
+      updateStackerHUD();
+      stackerLastFrameTime = performance.now();
+      stackerAccumulator = 0;
+      bottomHint.className = 'bottom-hint';
+      bottomHint.innerHTML = '<span>🏗️ 抓準時機拍擊！完美對齊觸發連擊回寬！</span>';
+      playTone(660, 'triangle', 0.08, 0.35);
+      if (stackerLoopId) cancelAnimationFrame(stackerLoopId);
+      stackerLoop();
+    }
+
+    function stackerAction() {
+      if (currentGameMode !== 5) return;
+      if (stackerState === 'READY') {
+        startStackerGame();
+        return;
+      }
+      if (stackerState === 'OVER') {
+        if (performance.now() - stackerOverTime < 500) return;
+        startStackerGame();
+        return;
+      }
+      if (stackerState !== 'PLAYING' || !stackerActive) return;
+
+      const prev = stackerBlocks[stackerBlocks.length - 1];
+      const cur = stackerActive;
+      const diff = cur.x - prev.x;
+      const absDiff = Math.abs(diff);
+
+      // 完全沒對到：整塊掉下去結束遊戲
+      if (absDiff >= cur.w) {
+        stackerDebris.push({
+          x: cur.x, y: cur.y, w: cur.w, h: cur.h,
+          vx: cur.vx * 0.4, vy: -1.5, rot: 0, vrot: (diff > 0 ? 0.07 : -0.07),
+          color: cur.color, alpha: 1
+        });
+        stackerActive = null;
+        stackerState = 'OVER';
+        stackerOverTime = performance.now();
+
+        const isNewHi = stackerFloors > stackerHiScore;
+        if (isNewHi) {
+          stackerHiScore = stackerFloors;
+          localStorage.setItem('stacker10s_hi', stackerHiScore);
+        }
+        updateStackerHUD();
+        const rank = getStackerRank(stackerFloors);
+        if (stackerFloors > 0) addRecord(5, stackerFloors, stackerPerfectTotal, rank);
+
+        document.body.classList.add('screen-shake');
+        setTimeout(() => document.body.classList.remove('screen-shake'), 350);
+        if (isNewHi && stackerFloors >= 10) {
+          triggerCelebrationFX('perfect');
+          playFanfare();
+        } else {
+          playExplosion();
+        }
+        bottomHint.className = 'bottom-hint wait-reset';
+        bottomHint.innerHTML = `<span>🏗️ 堆出 ${stackerFloors} 層 (${rank})！拍擊按鈕再戰！</span>`;
+        return;
+      }
+
+      // 🎯 完美對齊容錯 (<= 6px 視為 PERFECT!)
+      let placedX = cur.x;
+      let placedW = cur.w;
+      if (absDiff <= 6) {
+        placedX = prev.x;
+        placedW = prev.w;
+        stackerCombo++;
+        stackerPerfectTotal++;
+        // 連續 3 次以上完美對齊獎勵：方塊微幅加寬 (+8px，不超過初始寬度)
+        if (stackerCombo >= 3 && placedW < STACK_BASE_W) {
+          const bonus = Math.min(8, STACK_BASE_W - placedW);
+          placedW += bonus;
+          placedX = Math.max(20, Math.min(800 - 20 - placedW, placedX - bonus / 2));
+        }
+        const notes = [523, 587, 659, 784, 880, 1046, 1175, 1318];
+        playTone(notes[Math.min(stackerCombo - 1, notes.length - 1)], 'triangle', 0.14, 0.42);
+        stackerPopups.push({
+          x: placedX + placedW / 2,
+          y: cur.y - 8,
+          text: stackerCombo >= 3 ? `✨ PERFECT x${stackerCombo} (+寬度!)` : `✨ PERFECT x${stackerCombo}`,
+          color: '#ffb703',
+          life: 45
+        });
+        if (stackerCombo % 5 === 0) triggerCelebrationFX('godlike');
+      } else {
+        // 裁切凸出部分，變成旋轉掉落的碎片
+        stackerCombo = 0;
+        const overlapLeft = Math.max(cur.x, prev.x);
+        const overlapRight = Math.min(cur.x + cur.w, prev.x + prev.w);
+        placedX = overlapLeft;
+        placedW = overlapRight - overlapLeft;
+
+        const cutW = cur.w - placedW;
+        const cutX = (diff > 0) ? overlapRight : cur.x;
+        stackerDebris.push({
+          x: cutX, y: cur.y, w: cutW, h: cur.h,
+          vx: diff > 0 ? 2.2 : -2.2,
+          vy: -1.8,
+          rot: 0,
+          vrot: diff > 0 ? 0.08 : -0.08,
+          color: cur.color,
+          alpha: 1
+        });
+        playTone(420 + Math.min(stackerFloors * 18, 600), 'sine', 0.07, 0.32);
+      }
+
+      stackerBlocks.push({
+        x: placedX,
+        y: cur.y,
+        w: placedW,
+        h: cur.h,
+        color: cur.color,
+        glow: absDiff <= 6 ? 1.0 : 0
+      });
+      stackerFloors++;
+      if (stackerFloors > stackerHiScore) {
+        stackerHiScore = stackerFloors;
+        localStorage.setItem('stacker10s_hi', stackerHiScore);
+      }
+      updateStackerHUD();
+      spawnNextStackBlock();
+    }
+
+    function stepStackerPhysics() {
+      // 鏡頭平滑跟隨
+      stackerCameraY += (stackerTargetCamY - stackerCameraY) * 0.12;
+
+      if (stackerState === 'PLAYING' && stackerActive) {
+        stackerActive.x += stackerActive.vx;
+        if (stackerActive.x <= 16) {
+          stackerActive.x = 16;
+          stackerActive.vx = Math.abs(stackerActive.vx);
+        } else if (stackerActive.x + stackerActive.w >= 784) {
+          stackerActive.x = 784 - stackerActive.w;
+          stackerActive.vx = -Math.abs(stackerActive.vx);
+        }
+      }
+
+      // 更新已堆疊方塊的完美微光淡出
+      for (let i = 0; i < stackerBlocks.length; i++) {
+        if (stackerBlocks[i].glow > 0) {
+          stackerBlocks[i].glow = Math.max(0, stackerBlocks[i].glow - 0.04);
+        }
+      }
+
+      // 更新裁切碎片物理
+      for (let i = stackerDebris.length - 1; i >= 0; i--) {
+        const d = stackerDebris[i];
+        d.x += d.vx;
+        d.y += d.vy;
+        d.vy += 0.45;
+        d.rot += d.vrot;
+        d.alpha -= 0.018;
+        if (d.alpha <= 0) stackerDebris.splice(i, 1);
+      }
+
+      // 更新浮動文字
+      for (let i = stackerPopups.length - 1; i >= 0; i--) {
+        const p = stackerPopups[i];
+        p.y -= 1.2;
+        p.life--;
+        if (p.life <= 0) stackerPopups.splice(i, 1);
+      }
+    }
+
+    function drawStackerScene() {
+      if (!stackerCtx) return;
+      const ctx = stackerCtx;
+
+      // 背景夜空漸層
+      const bg = ctx.createLinearGradient(0, 0, 0, 440);
+      bg.addColorStop(0, '#040814');
+      bg.addColorStop(1, '#0d182e');
+      ctx.fillStyle = bg;
+      ctx.fillRect(0, 0, 800, 440);
+
+      // 背景科技參考線
+      ctx.strokeStyle = 'rgba(0, 242, 254, 0.07)';
+      ctx.lineWidth = 1;
+      for (let gx = 80; gx < 800; gx += 80) {
+        ctx.beginPath();
+        ctx.moveTo(gx, 0);
+        ctx.lineTo(gx, 440);
+        ctx.stroke();
+      }
+      const gridOff = (stackerCameraY % 40);
+      for (let gy = gridOff; gy < 440; gy += 40) {
+        ctx.beginPath();
+        ctx.moveTo(0, gy);
+        ctx.lineTo(800, gy);
+        ctx.stroke();
+      }
+
+      // 中央對準參考虛線
+      ctx.save();
+      ctx.setLineDash([6, 6]);
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.1)';
+      ctx.beginPath();
+      ctx.moveTo(400, 0);
+      ctx.lineTo(400, 440);
+      ctx.stroke();
+      ctx.restore();
+
+      ctx.save();
+      ctx.translate(0, stackerCameraY);
+
+      // 繪製已堆疊方塊
+      for (let i = 0; i < stackerBlocks.length; i++) {
+        const b = stackerBlocks[i];
+        const screenY = b.y + stackerCameraY;
+        if (screenY > 470 || screenY + b.h < -40) continue;
+
+        ctx.fillStyle = b.color;
+        fillRoundRectSafe(ctx, b.x, b.y, b.w, b.h - 2, 5);
+
+        // 頂部反光高光條
+        ctx.fillStyle = 'rgba(255, 255, 255, 0.25)';
+        ctx.fillRect(b.x + 3, b.y + 2, Math.max(0, b.w - 6), 4);
+
+        // 完美對齊金色光暈
+        if (b.glow && b.glow > 0) {
+          ctx.strokeStyle = `rgba(255, 183, 3, ${b.glow})`;
+          ctx.lineWidth = 3;
+          ctx.strokeRect(b.x - 1, b.y - 1, b.w + 2, b.h);
+        }
+
+        // 樓層標號
+        if (!b.isBase && b.w >= 36) {
+          ctx.fillStyle = 'rgba(5, 8, 17, 0.72)';
+          ctx.font = 'bold 12px "Orbitron", monospace';
+          ctx.textAlign = 'center';
+          ctx.fillText(i + 'F', b.x + b.w / 2, b.y + 19);
+        }
+      }
+
+      // 繪製目前滑動中的方塊
+      if (stackerActive) {
+        const a = stackerActive;
+        ctx.save();
+        ctx.shadowColor = a.color;
+        ctx.shadowBlur = 16;
+        ctx.fillStyle = a.color;
+        fillRoundRectSafe(ctx, a.x, a.y, a.w, a.h - 2, 5);
+        ctx.restore();
+        ctx.fillStyle = 'rgba(255, 255, 255, 0.35)';
+        ctx.fillRect(a.x + 3, a.y + 2, Math.max(0, a.w - 6), 5);
+      }
+
+      // 繪製裁切掉落碎片
+      for (let i = 0; i < stackerDebris.length; i++) {
+        const d = stackerDebris[i];
+        ctx.save();
+        ctx.globalAlpha = Math.max(0, d.alpha);
+        ctx.translate(d.x + d.w / 2, d.y + d.h / 2);
+        ctx.rotate(d.rot);
+        ctx.fillStyle = d.color;
+        ctx.fillRect(-d.w / 2, -d.h / 2, d.w, d.h - 2);
+        ctx.restore();
+      }
+
+      // 繪製 PERFECT 浮動字
+      for (let i = 0; i < stackerPopups.length; i++) {
+        const p = stackerPopups[i];
+        ctx.save();
+        ctx.globalAlpha = Math.min(1, p.life / 20);
+        ctx.fillStyle = p.color;
+        ctx.font = 'bold 20px "Orbitron", sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText(p.text, p.x, p.y);
+        ctx.restore();
+      }
+
+      ctx.restore();
+
+      // 結束結算浮層
+      if (stackerState === 'OVER') {
+        ctx.save();
+        ctx.fillStyle = 'rgba(5, 8, 17, 0.82)';
+        fillRoundRectSafe(ctx, 185, 115, 430, 195, 16);
+        ctx.strokeStyle = '#ff0055';
+        ctx.lineWidth = 2.5;
+        ctx.strokeRect(185, 115, 430, 195);
+
+        ctx.fillStyle = '#ff0055';
+        ctx.font = 'bold 28px "Orbitron", monospace';
+        ctx.textAlign = 'center';
+        ctx.fillText('TOWER COMPLETE!', 400, 158);
+
+        ctx.fillStyle = '#00ff87';
+        ctx.font = 'bold 42px "Orbitron", monospace';
+        ctx.fillText(stackerFloors + ' 層', 400, 212);
+
+        ctx.fillStyle = '#ffb703';
+        ctx.font = 'bold 17px system-ui, sans-serif';
+        ctx.fillText(getStackerRank(stackerFloors) + `  (完美對齊 ${stackerPerfectTotal} 次)`, 400, 250);
+
+        ctx.fillStyle = '#94a3b8';
+        ctx.font = '14px system-ui, sans-serif';
+        ctx.fillText('拍擊實體大按鈕 立即重新挑戰！', 400, 286);
+        ctx.restore();
+      }
+    }
+
+    function stackerLoop() {
+      if (currentGameMode !== 5) { stackerLoopId = null; return; }
+      const now = performance.now();
+      let dt = now - stackerLastFrameTime;
+      stackerLastFrameTime = now;
+      if (dt > 100) dt = 100;
+      stackerAccumulator += dt;
+
+      while (stackerAccumulator >= FIXED_STEP_MS) {
+        stepStackerPhysics();
+        stackerAccumulator -= FIXED_STEP_MS;
+      }
+      drawStackerScene();
+
+      if (stackerState === 'PLAYING' || stackerDebris.length > 0 || stackerPopups.length > 0) {
+        stackerLoopId = requestAnimationFrame(stackerLoop);
+      } else {
+        stackerLoopId = null;
+      }
+    }
+
+    // ==========================================================================
+    // 🚀 模式 6：噴射背包穿洞 (Jetpack Cave · 按住點火/放開下墜 · 60Hz 固定步長)
+    // ==========================================================================
+    const jetpackCanvas = document.getElementById('jetpackCanvas');
+    const jetpackCtx = jetpackCanvas ? jetpackCanvas.getContext('2d') : null;
+    const jetpackHighScoreEl = document.getElementById('jetpackHighScore');
+    const jetpackCurrentScoreEl = document.getElementById('jetpackCurrentScore');
+    const jetpackStatusBadge = document.getElementById('jetpackStatusBadge');
+
+    let jetpackHiScore = parseInt(localStorage.getItem('jetpack10s_hi') || '0', 10);
+    let jetpackLoopId = null;
+    let jetpackState = 'READY'; // READY | PLAYING | OVER
+    let jetpackThrust = false;
+    let jetpackScore = 0;
+    let jetpackDistFloat = 0;
+    let jetpackSpeed = 3.6;
+    let jetpackOverTime = 0;
+    let jetpackLastFrameTime = 0;
+    let jetpackAccumulator = 0;
+    let jetpackLastMilestone = 0;
+
+    const jetPlayer = { x: 145, y: 150, vy: 0, w: 32, h: 22 };
+    let caveSegs = [];
+    let caveObstacles = [];
+    let jetParticles = [];
+    let jetStars = [];
+    let caveNextSegX = 0;
+    let caveCenterY = 150;
+    let caveTargetCenterY = 150;
+    let caveGap = 196;
+    let caveSegCounter = 0;
+    const CAVE_SEG_W = 25;
+
+    for (let i = 0; i < 36; i++) {
+      jetStars.push({
+        x: Math.random() * 800,
+        y: Math.random() * 300,
+        s: Math.random() * 1.6 + 0.6,
+        v: Math.random() * 0.6 + 0.3
+      });
+    }
+
+    function getJetpackRank(score) {
+      if (score >= 1500) return '星際王牌 (GALACTIC ACE!)';
+      if (score >= 900)  return '洞穴飛俠 (MASTER)';
+      if (score >= 500)  return '噴射專家 (PRO)';
+      if (score >= 250)  return '飛行老手 (GOOD)';
+      if (score >= 100)  return '見習機師 (ROOKIE)';
+      return '迫降菜鳥 (CRASH!)';
+    }
+
+    function updateJetpackHUD() {
+      if (jetpackHighScoreEl) jetpackHighScoreEl.innerText = String(jetpackHiScore).padStart(5, '0');
+      if (jetpackCurrentScoreEl) jetpackCurrentScoreEl.innerText = String(jetpackScore).padStart(5, '0');
+      if (jetpackStatusBadge) {
+        if (jetpackState === 'PLAYING') {
+          jetpackStatusBadge.innerText = jetpackThrust ? '🔥 噴射點火中！' : '⬇️ 重力滑翔中';
+          jetpackStatusBadge.style.color = jetpackThrust ? '#ff7b00' : '#00f2fe';
+        } else {
+          jetpackStatusBadge.innerText = '按住 = 🔥上升 · 放開 = ⬇️下墜';
+          jetpackStatusBadge.style.color = '#ffb703';
+        }
+      }
+    }
+
+    function generateCaveSegment(safeFlat) {
+      caveSegCounter++;
+      if (!safeFlat) {
+        // 隨分數漸進縮窄洞穴通道（保底 118px 絕對可過）
+        caveGap = Math.max(118, 196 - jetpackScore * 0.055);
+        if (caveSegCounter % 7 === 0) {
+          const margin = caveGap / 2 + 24;
+          caveTargetCenterY = margin + Math.random() * (300 - margin * 2);
+        }
+        caveCenterY += (caveTargetCenterY - caveCenterY) * 0.22;
+      } else {
+        caveGap = 196;
+        caveCenterY = 150;
+      }
+
+      const topH = Math.max(18, caveCenterY - caveGap / 2);
+      const botY = Math.min(282, caveCenterY + caveGap / 2);
+      caveSegs.push({ x: caveNextSegX, topH: topH, botY: botY });
+
+      // 進入中段後偶爾出現霓虹雷射障礙柱
+      if (!safeFlat && caveSegCounter > 24 && caveSegCounter % 18 === 0) {
+        const obsH = Math.min(58, caveGap * 0.34);
+        const minY = topH + 14;
+        const maxY = botY - obsH - 14;
+        if (maxY > minY) {
+          caveObstacles.push({
+            x: caveNextSegX + 6,
+            y: minY + Math.random() * (maxY - minY),
+            w: 14,
+            h: obsH
+          });
+        }
+      }
+      caveNextSegX += CAVE_SEG_W;
+    }
+
+    function resetCaveGeometry() {
+      caveSegs = [];
+      caveObstacles = [];
+      caveNextSegX = 0;
+      caveCenterY = 150;
+      caveTargetCenterY = 150;
+      caveGap = 196;
+      caveSegCounter = 0;
+      for (let i = 0; i < 38; i++) {
+        generateCaveSegment(i < 20);
+      }
+    }
+
+    function initJetpackGame() {
+      if (jetpackLoopId) { cancelAnimationFrame(jetpackLoopId); jetpackLoopId = null; }
+      jetpackState = 'READY';
+      jetpackThrust = false;
+      jetpackScore = 0;
+      jetpackDistFloat = 0;
+      jetpackSpeed = 3.6;
+      jetpackLastMilestone = 0;
+      jetParticles = [];
+      jetPlayer.y = 150;
+      jetPlayer.vy = 0;
+      resetCaveGeometry();
+      updateJetpackHUD();
+      drawJetpackScene();
+
+      if (jetpackCtx) {
+        jetpackCtx.save();
+        jetpackCtx.fillStyle = 'rgba(7, 12, 24, 0.78)';
+        fillRoundRectSafe(jetpackCtx, 175, 92, 450, 114, 14);
+        jetpackCtx.fillStyle = '#00f2fe';
+        jetpackCtx.font = 'bold 26px "Orbitron", sans-serif';
+        jetpackCtx.textAlign = 'center';
+        jetpackCtx.fillText('JETPACK CAVE', 400, 134);
+        jetpackCtx.fillStyle = '#e2e8f0';
+        jetpackCtx.font = 'bold 17px system-ui, sans-serif';
+        jetpackCtx.fillText('按住實體按鈕噴射上升 · 放開下墜！', 400, 174);
+        jetpackCtx.restore();
+      }
+      bottomHint.className = 'bottom-hint';
+      bottomHint.innerHTML = '<span>🚀 按住實體大按鈕點火起飛！</span>';
+    }
+
+    function startJetpackGame() {
+      jetpackState = 'PLAYING';
+      jetpackThrust = true;
+      jetpackScore = 0;
+      jetpackDistFloat = 0;
+      jetpackSpeed = 3.6;
+      jetpackLastMilestone = 0;
+      jetParticles = [];
+      jetPlayer.y = 150;
+      jetPlayer.vy = -1.8;
+      resetCaveGeometry();
+      updateJetpackHUD();
+      jetpackLastFrameTime = performance.now();
+      jetpackAccumulator = 0;
+      bottomHint.className = 'bottom-hint';
+      bottomHint.innerHTML = '<span>🔥 按住點火上升 · 放開滑翔，千萬別撞壁！</span>';
+      playTone(760, 'triangle', 0.08, 0.35);
+      if (jetpackLoopId) cancelAnimationFrame(jetpackLoopId);
+      jetpackLoop();
+    }
+
+    function jetpackPress() {
+      if (currentGameMode !== 6) return;
+      if (jetpackState === 'READY') {
+        startJetpackGame();
+        return;
+      }
+      if (jetpackState === 'OVER') {
+        if (performance.now() - jetpackOverTime < 550) return;
+        startJetpackGame();
+        return;
+      }
+      jetpackThrust = true;
+      updateJetpackHUD();
+      playTone(540, 'triangle', 0.03, 0.14);
+    }
+
+    function jetpackRelease() {
+      if (jetpackThrust) {
+        jetpackThrust = false;
+        if (currentGameMode === 6) updateJetpackHUD();
+      }
+    }
+
+    function triggerJetpackCrash() {
+      jetpackState = 'OVER';
+      jetpackThrust = false;
+      jetpackOverTime = performance.now();
+
+      for (let i = 0; i < 32; i++) {
+        const ang = Math.random() * Math.PI * 2;
+        const spd = Math.random() * 5.5 + 1.5;
+        jetParticles.push({
+          x: jetPlayer.x, y: jetPlayer.y,
+          vx: Math.cos(ang) * spd, vy: Math.sin(ang) * spd,
+          r: Math.random() * 5 + 2,
+          color: (i % 3 === 0) ? '#ff0055' : (i % 3 === 1) ? '#ffb703' : '#00f2fe',
+          life: 32, maxLife: 32
+        });
+      }
+
+      const isNewHi = jetpackScore > jetpackHiScore;
+      if (isNewHi) {
+        jetpackHiScore = jetpackScore;
+        localStorage.setItem('jetpack10s_hi', jetpackHiScore);
+      }
+      updateJetpackHUD();
+      const rank = getJetpackRank(jetpackScore);
+      if (jetpackScore > 0) addRecord(6, jetpackScore, rank, rank);
+
+      document.body.classList.add('screen-shake');
+      setTimeout(() => document.body.classList.remove('screen-shake'), 350);
+      if (isNewHi && jetpackScore >= 250) {
+        triggerCelebrationFX('perfect');
+        playFanfare();
+      } else {
+        playExplosion();
+      }
+      bottomHint.className = 'bottom-hint wait-reset';
+      bottomHint.innerHTML = `<span>💥 飛行 ${jetpackScore} m (${rank})！拍擊按鈕重飛！</span>`;
+    }
+
+    function stepJetpackPhysics() {
+      // 更新背景星點
+      for (let i = 0; i < jetStars.length; i++) {
+        jetStars[i].x -= jetStars[i].v * (jetpackState === 'PLAYING' ? 2.2 : 0.6);
+        if (jetStars[i].x < 0) jetStars[i].x = 800;
+      }
+
+      // 更新粒子
+      for (let i = jetParticles.length - 1; i >= 0; i--) {
+        const p = jetParticles[i];
+        p.x += p.vx;
+        p.y += p.vy;
+        p.life--;
+        if (p.life <= 0) jetParticles.splice(i, 1);
+      }
+
+      if (jetpackState !== 'PLAYING') return;
+
+      // 玩家垂直動力學 (60Hz 固定步長)
+      const gravity = 0.34;
+      const thrustAccel = jetpackThrust ? -0.72 : 0;
+      jetPlayer.vy += gravity + thrustAccel;
+      if (jetPlayer.vy < -5.8) jetPlayer.vy = -5.8;
+      if (jetPlayer.vy > 6.2) jetPlayer.vy = 6.2;
+      jetPlayer.y += jetPlayer.vy;
+
+      // 噴射火焰粒子
+      if (jetpackThrust) {
+        for (let k = 0; k < 2; k++) {
+          jetParticles.push({
+            x: jetPlayer.x - 14,
+            y: jetPlayer.y + 4 + (Math.random() - 0.5) * 6,
+            vx: -jetpackSpeed - Math.random() * 2.2,
+            vy: 1.5 + Math.random() * 2.2,
+            r: Math.random() * 4 + 2.5,
+            color: (Math.random() > 0.45) ? '#ffb703' : '#ff5500',
+            life: 16, maxLife: 16
+          });
+        }
+      }
+
+      // 推進洞穴與障礙物
+      jetpackSpeed = Math.min(3.6 + jetpackScore * 0.0022, 6.8);
+      for (let i = 0; i < caveSegs.length; i++) caveSegs[i].x -= jetpackSpeed;
+      caveNextSegX -= jetpackSpeed;
+      while (caveSegs.length > 0 && caveSegs[0].x + CAVE_SEG_W < -30) {
+        caveSegs.shift();
+      }
+      while (caveNextSegX < 880) {
+        generateCaveSegment(false);
+      }
+
+      for (let i = caveObstacles.length - 1; i >= 0; i--) {
+        caveObstacles[i].x -= jetpackSpeed;
+        if (caveObstacles[i].x + caveObstacles[i].w < -20) {
+          caveObstacles.splice(i, 1);
+        }
+      }
+
+      // 距離計分與里程碑音效
+      jetpackDistFloat += jetpackSpeed * 0.085;
+      jetpackScore = Math.floor(jetpackDistFloat);
+      if (jetpackScore > jetpackHiScore) {
+        jetpackHiScore = jetpackScore;
+      }
+      if (jetpackScore >= jetpackLastMilestone + 100) {
+        jetpackLastMilestone = Math.floor(jetpackScore / 100) * 100;
+        playTone(1046, 'sine', 0.06, 0.25);
+        setTimeout(() => playTone(1318, 'sine', 0.09, 0.25), 65);
+      }
+      updateJetpackHUD();
+
+      // 碰撞判定（寬容 3px 內縮讓手感公平爽快）
+      const px1 = jetPlayer.x - 11, px2 = jetPlayer.x + 11;
+      const py1 = jetPlayer.y - 8,  py2 = jetPlayer.y + 8;
+
+      if (py1 <= 4 || py2 >= 296) {
+        triggerJetpackCrash();
+        return;
+      }
+
+      // 檢查上下洞穴岩壁
+      for (let i = 0; i < caveSegs.length; i++) {
+        const s = caveSegs[i];
+        if (s.x + CAVE_SEG_W >= px1 && s.x <= px2) {
+          if (py1 <= s.topH || py2 >= s.botY) {
+            triggerJetpackCrash();
+            return;
+          }
+        }
+      }
+
+      // 檢查雷射障礙柱
+      for (let i = 0; i < caveObstacles.length; i++) {
+        const o = caveObstacles[i];
+        if (px2 >= o.x && px1 <= o.x + o.w && py2 >= o.y && py1 <= o.y + o.h) {
+          triggerJetpackCrash();
+          return;
+        }
+      }
+    }
+
+    function drawJetpackScene() {
+      if (!jetpackCtx) return;
+      const ctx = jetpackCtx;
+
+      // 背景深空漸層
+      const bg = ctx.createLinearGradient(0, 0, 0, 300);
+      bg.addColorStop(0, '#040814');
+      bg.addColorStop(0.5, '#0b152a');
+      bg.addColorStop(1, '#040814');
+      ctx.fillStyle = bg;
+      ctx.fillRect(0, 0, 800, 300);
+
+      // 背景流星星點
+      ctx.fillStyle = 'rgba(148, 163, 184, 0.55)';
+      for (let i = 0; i < jetStars.length; i++) {
+        ctx.fillRect(jetStars[i].x, jetStars[i].y, jetStars[i].s, jetStars[i].s);
+      }
+
+      // 繪製上下洞穴岩壁多邊形
+      if (caveSegs.length > 1) {
+        // 上壁
+        ctx.fillStyle = '#131d35';
+        ctx.beginPath();
+        ctx.moveTo(caveSegs[0].x, 0);
+        for (let i = 0; i < caveSegs.length; i++) {
+          ctx.lineTo(caveSegs[i].x, caveSegs[i].topH);
+        }
+        ctx.lineTo(caveSegs[caveSegs.length - 1].x + CAVE_SEG_W, 0);
+        ctx.closePath();
+        ctx.fill();
+
+        // 上壁霓虹邊緣線
+        ctx.strokeStyle = '#00f2fe';
+        ctx.lineWidth = 2.5;
+        ctx.beginPath();
+        for (let i = 0; i < caveSegs.length; i++) {
+          if (i === 0) ctx.moveTo(caveSegs[i].x, caveSegs[i].topH);
+          else ctx.lineTo(caveSegs[i].x, caveSegs[i].topH);
+        }
+        ctx.stroke();
+
+        // 下壁
+        ctx.fillStyle = '#131d35';
+        ctx.beginPath();
+        ctx.moveTo(caveSegs[0].x, 300);
+        for (let i = 0; i < caveSegs.length; i++) {
+          ctx.lineTo(caveSegs[i].x, caveSegs[i].botY);
+        }
+        ctx.lineTo(caveSegs[caveSegs.length - 1].x + CAVE_SEG_W, 300);
+        ctx.closePath();
+        ctx.fill();
+
+        // 下壁霓虹邊緣線
+        ctx.strokeStyle = '#a855f7';
+        ctx.lineWidth = 2.5;
+        ctx.beginPath();
+        for (let i = 0; i < caveSegs.length; i++) {
+          if (i === 0) ctx.moveTo(caveSegs[i].x, caveSegs[i].botY);
+          else ctx.lineTo(caveSegs[i].x, caveSegs[i].botY);
+        }
+        ctx.stroke();
+      }
+
+      // 繪製雷射障礙柱
+      for (let i = 0; i < caveObstacles.length; i++) {
+        const o = caveObstacles[i];
+        ctx.save();
+        ctx.shadowColor = '#ff0055';
+        ctx.shadowBlur = 12;
+        ctx.fillStyle = '#ff0055';
+        fillRoundRectSafe(ctx, o.x, o.y, o.w, o.h, 5);
+        ctx.fillStyle = '#ffd6e0';
+        ctx.fillRect(o.x + 4, o.y + 4, o.w - 8, Math.max(0, o.h - 8));
+        ctx.restore();
+      }
+
+      // 繪製噴射 / 爆炸粒子
+      for (let i = 0; i < jetParticles.length; i++) {
+        const p = jetParticles[i];
+        ctx.save();
+        ctx.globalAlpha = Math.max(0, p.life / p.maxLife);
+        ctx.fillStyle = p.color;
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, p.r * (p.life / p.maxLife), 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      }
+
+      // 繪製火箭噴射背包飛行器
+      if (jetpackState !== 'OVER') {
+        ctx.save();
+        ctx.translate(jetPlayer.x, jetPlayer.y);
+        const tilt = Math.max(-0.35, Math.min(0.4, jetPlayer.vy * 0.06));
+        ctx.rotate(tilt);
+
+        // 噴射尾焰
+        if (jetpackThrust) {
+          ctx.fillStyle = '#ff7b00';
+          ctx.beginPath();
+          ctx.moveTo(-14, -4);
+          ctx.lineTo(-28 - Math.random() * 10, 0);
+          ctx.lineTo(-14, 6);
+          ctx.closePath();
+          ctx.fill();
+          ctx.fillStyle = '#fef08a';
+          ctx.beginPath();
+          ctx.moveTo(-14, -2);
+          ctx.lineTo(-21 - Math.random() * 5, 1);
+          ctx.lineTo(-14, 4);
+          ctx.closePath();
+          ctx.fill();
+        }
+
+        // 機身外殼
+        ctx.fillStyle = '#e2e8f0';
+        fillRoundRectSafe(ctx, -14, -9, 26, 18, 8);
+        // 推進背包
+        ctx.fillStyle = '#64748b';
+        fillRoundRectSafe(ctx, -17, -6, 6, 13, 2);
+        // 霓虹座艙罩
+        ctx.fillStyle = '#00f2fe';
+        ctx.beginPath();
+        ctx.arc(4, -1, 5.5, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#ffffff';
+        ctx.beginPath();
+        ctx.arc(6, -3, 1.8, 0, Math.PI * 2);
+        ctx.fill();
+        // 尾翼
+        ctx.fillStyle = '#00ff87';
+        ctx.beginPath();
+        ctx.moveTo(-10, -9);
+        ctx.lineTo(-16, -14);
+        ctx.lineTo(-4, -9);
+        ctx.closePath();
+        ctx.fill();
+
+        ctx.restore();
+      }
+
+      // 墜機結算浮層
+      if (jetpackState === 'OVER') {
+        ctx.save();
+        ctx.fillStyle = 'rgba(5, 8, 17, 0.84)';
+        fillRoundRectSafe(ctx, 185, 58, 430, 184, 16);
+        ctx.strokeStyle = '#ff0055';
+        ctx.lineWidth = 2.5;
+        ctx.strokeRect(185, 58, 430, 184);
+
+        ctx.fillStyle = '#ff0055';
+        ctx.font = 'bold 26px "Orbitron", monospace';
+        ctx.textAlign = 'center';
+        ctx.fillText('CRASHED!', 400, 98);
+
+        ctx.fillStyle = '#00f2fe';
+        ctx.font = 'bold 40px "Orbitron", monospace';
+        ctx.fillText(jetpackScore + ' m', 400, 150);
+
+        ctx.fillStyle = '#ffb703';
+        ctx.font = 'bold 17px system-ui, sans-serif';
+        ctx.fillText(getJetpackRank(jetpackScore), 400, 186);
+
+        ctx.fillStyle = '#94a3b8';
+        ctx.font = '14px system-ui, sans-serif';
+        ctx.fillText('按住實體大按鈕 立即再次起飛！', 400, 220);
+        ctx.restore();
+      }
+    }
+
+    function jetpackLoop() {
+      if (currentGameMode !== 6) { jetpackLoopId = null; return; }
+      const now = performance.now();
+      let dt = now - jetpackLastFrameTime;
+      jetpackLastFrameTime = now;
+      if (dt > 100) dt = 100;
+      jetpackAccumulator += dt;
+
+      while (jetpackAccumulator >= FIXED_STEP_MS) {
+        stepJetpackPhysics();
+        jetpackAccumulator -= FIXED_STEP_MS;
+      }
+      drawJetpackScene();
+
+      if (jetpackState === 'PLAYING' || jetParticles.length > 0) {
+        jetpackLoopId = requestAnimationFrame(jetpackLoop);
+      } else {
+        jetpackLoopId = null;
+      }
     }
 
     let sseSource = null;

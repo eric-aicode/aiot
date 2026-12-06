@@ -80,7 +80,9 @@ enum GameMode {
   MODE_SPEED_TAPPER = 1, // 遊戲 2：十秒狂拍手速王 (10 秒內狂拍次數)
   MODE_LIGHTNING = 2,    // 遊戲 3：閃電神經對決 (隨機 2.5~6 秒信號瞬間拔槍)
   MODE_DINO = 3,         // 遊戲 4：經典離線小恐龍 (Chrome T-Rex 跳躍跑酷)
-  MODE_CLIFF = 4 // 遊戲 5：懸崖勒馬極限煞車 (第 1 拍起跑、第 2 拍極限死剎)
+  MODE_CLIFF = 4,        // 遊戲 5：懸崖勒馬極限煞車 (第 1 拍起跑、第 2 拍極限死剎)
+  MODE_STACKER = 5,      // 遊戲 6：極限摩天疊疊樂 (Tower Stacker 精準堆疊)
+  MODE_JETPACK = 6       // 遊戲 7：噴射背包穿洞 (Jetpack Cave 按住點火/放開下墜)
 };
 GameMode currentGameMode = MODE_TIME_LORD;
 
@@ -199,6 +201,10 @@ void setLeds(bool on) { digitalWrite(PIN_LED_EXT, on ? HIGH : LOW); }
 
 void updateLeds() {
   unsigned long now = millis();
+  if (currentGameMode == MODE_JETPACK && btnPhysState == BTN_STATE_PRESSED) {
+    setLeds(true);
+    return;
+  }
   if (currentState == STATE_READY) {
     if (now >= nextLedBlinkTime) {
       ledState = !ledState;
@@ -520,6 +526,19 @@ void handleActionTrigger() {
       }
     }
   }
+  // ---------------- 模式 5：極限摩天疊疊樂 (Tower Stacker) ----------------
+  else if (currentGameMode == MODE_STACKER) {
+    playAsyncTone(1100, 35);
+    broadcastSSE("{\"type\":\"STACK_DROP\"}");
+    Serial.println("[STACKER] 拍擊按鈕！方塊落下堆疊 (DROP)！");
+  }
+  // ---------------- 模式 6：噴射背包穿洞 (Jetpack Cave) ----------------
+  else if (currentGameMode == MODE_JETPACK) {
+    setLeds(true);
+    playAsyncTone(920, 30);
+    broadcastSSE("{\"type\":\"JETPACK_ON\"}");
+    Serial.println("[JETPACK] 按下按鈕！噴射背包點火上升 (ON)！");
+  }
 }
 
 // --------------------------- Web 路由處理 ---------------------------
@@ -553,7 +572,7 @@ void handleVirtualButton() {
 void handleSetMode() {
   if (server.hasArg("set")) {
     int m = server.arg("set").toInt();
-    if (m >= 0 && m <= 4) {
+    if (m >= 0 && m <= 6) {
       currentGameMode = (GameMode)m;
     }
     currentState = STATE_READY;
@@ -563,7 +582,7 @@ void handleSetMode() {
         "{\"type\":\"RESET\",\"mode\":" + String(currentGameMode) + "}";
     broadcastSSE(json);
     const char *modeNames[] = {"十秒停秒", "十秒手速", "閃電對決", "離線小恐龍",
-                               "懸崖勒馬"};
+                               "懸崖勒馬", "摩天疊疊樂", "噴射背包"};
     Serial.printf("[GAME] 切換模式為: %s\n", modeNames[currentGameMode]);
   }
   server.send(200, "application/json",
@@ -1161,8 +1180,12 @@ void loop() {
   // CPS)，放開連續保持 8ms 一般模式 (Mode 0, 2, 3, 4)：鎖定 60ms，放開連續保持
   // 18ms，徹底根除任何連擊彈跳！
   int pinVal = digitalRead(PIN_BUTTON);
-  unsigned long lockoutMs = (currentGameMode == MODE_SPEED_TAPPER) ? 25 : 60;
-  unsigned long releaseMs = (currentGameMode == MODE_SPEED_TAPPER) ? 8 : 18;
+  unsigned long lockoutMs = (currentGameMode == MODE_SPEED_TAPPER) ? 25
+                          : (currentGameMode == MODE_JETPACK)      ? 40
+                                                                   : 60;
+  unsigned long releaseMs = (currentGameMode == MODE_SPEED_TAPPER) ? 8
+                          : (currentGameMode == MODE_JETPACK)      ? 12
+                                                                   : 18;
 
   if (btnPhysState == BTN_STATE_RELEASED) {
     // 當前處於放開狀態：只要檢測到 LOW 且距上次按下 >= lockoutMs，立即 0ms
@@ -1183,7 +1206,7 @@ void loop() {
     // 秒強制切換至下一模式並歸零，手速狂拍期間因快速放開絕不誤觸）
     if (!longPressTriggered && (now - btnPressStartTime >= 1800)) {
       longPressTriggered = true;
-      int nextMode = ((int)currentGameMode + 1) % 5;
+      int nextMode = ((int)currentGameMode + 1) % 7;
       currentGameMode = (GameMode)nextMode;
       currentState = STATE_READY;
       tapperHits = 0;
@@ -1199,7 +1222,8 @@ void loop() {
       broadcastSSE(json);
 
       const char *modeNames[] = {"十秒停秒", "十秒手速", "閃電對決",
-                                 "離線小恐龍", "懸崖勒馬"};
+                                 "離線小恐龍", "懸崖勒馬", "摩天疊疊樂",
+                                 "噴射背包"};
       Serial.printf("[BUTTON] 實體按鈕長按 1.8s 切換模式為: %s\n",
                     modeNames[currentGameMode]);
     }
@@ -1236,6 +1260,11 @@ void loop() {
         // DINO_RELEASE，達成短按小跳、按住大跳！
         if (currentGameMode == MODE_DINO) {
           broadcastSSE("{\"type\":\"DINO_RELEASE\"}");
+        }
+        // 🚀 模式 6 (噴射背包)：實體按鍵放開時廣播 JETPACK_OFF，關閉噴射引擎！
+        else if (currentGameMode == MODE_JETPACK) {
+          setLeds(false);
+          broadcastSSE("{\"type\":\"JETPACK_OFF\"}");
         }
       }
     } else {

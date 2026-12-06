@@ -1,0 +1,1245 @@
+/*
+  ================================================================================
+  ⏱️ Project: 10-Second Challenge (ArenaPod 四合一單鍵競技場 · 巨幕旗艦版)
+
+  四合一遊戲模式即時切換：
+  - 模式 0【十秒停秒挑戰 (Time Lord)】：
+      * 歸零待機 (00.000) -> 拍第 1 下狂飆 -> 拍第 2 下定格看誰命中 10.000 秒 ->
+  拍第 3 下歸零。
+  - 模式 1【十秒手速狂拍 (Speed Tapper)】：
+      * 倒數 10.0 秒內瘋狂狂拍按鈕，超巨型數字計算總次數 (Hits) 與每秒手速
+  (CPS)！
+      * 電競級 Press-Release
+  完整雙向狀態機：必須完整放開才能記下一次，徹底杜絕按住不放作弊！
+      * 狂拍期間停用硬體蜂鳴器中斷，釋放 100% CPU，極速捕捉每秒 25+
+  次拍擊絕不漏點！
+  - 模式 2【閃電神經對決 (Lightning Reflex)】：
+      * 拍一下進入屏息倒數 (隨機 2.5 ~ 6.0 秒無聲等待)。
+      * 綠光暴閃 + 1800Hz 信號響起瞬間，火速拔槍拍擊！毫秒級 (ms)
+  計算極限神經反應時間！
+      * 信號未響前搶拍偷跑直接判定出局 (FAULT)！
+  - 模式 3【經典離線小恐龍 (T-Rex Dino Runner)】：
+      * 經典 Chrome 離線小恐龍！拍擊實體大按鈕跳躍閃避仙人掌與翼龍！
+      * 速度隨分數逐步提升，支援死亡重開與本地英雄榜 (HI-SCORE)！
+
+  核心規格：
+  - EEPROM 持久化 Wi-Fi 記憶：即使重新有線燒錄或 OTA
+  升級，依然永久記住上次連過的 Wi-Fi 與密碼，開機秒連！
+  - 雙模 Wi-Fi 架構 (AP + STA)：
+      * 專屬熱點保底：Timer10s_XXXX (192.168.4.1) 永遠開啟。
+      * 外部 Wi-Fi 連線：mDNS 支援 http://timer10s.local/
+  跨電腦/平板大螢幕投影觀戰。
+  - 零晃動物理插槽：小數點與每個數字固定寬度，跑動時分毫不晃。
+  - 4 款精選字體即時切換 (賽博科技 / 競技粗體 / 電子晶片 / 極簡等寬)。
+  - 雲端 OTA 一鍵升級 (支援 Google Drive 與 GitHub)。
+
+  開發者：王朝葦 老師 (王董) / 高雄市科技教育輔導團
+  ================================================================================
+*/
+
+#include "webpage.h"
+#include <Arduino.h>
+#include <DNSServer.h>
+#include <EEPROM.h>
+#include <ESP8266HTTPUpdateServer.h>
+#include <ESP8266WebServer.h>
+#include <ESP8266WiFi.h>
+#include <ESP8266httpUpdate.h>
+#include <ESP8266mDNS.h>
+#include <WiFiClientSecure.h>
+
+// --------------------------- 硬體腳位定義 (ArenaPod 標準配線)
+// ---------------------------
+#define PIN_BUTTON 0       // D3 (GPIO0)  - 拍擊按鈕 (INPUT_PULLUP)
+#define PIN_VIRTUAL_GND2 2 // D4 (GPIO2)  - 按鈕 LED 負極 (虛擬接地 0V)
+#define PIN_LED_EXT 14     // D5 (GPIO14) - 按鈕 LED 正極
+#define PIN_BUZZER 12      // D6 (GPIO12) - 無源蜂鳴器正極
+#define PIN_VIRTUAL_GND 13 // D7 (GPIO13) - 蜂鳴器負極 (虛擬接地 0V)
+#define PIN_LED_BUILTIN 2  // D4 (GPIO2 / 內建 LED)
+
+#define DNS_PORT 53
+#define MAX_SSE_CLIENTS 6
+#define CELEBRATE_MS 1000 // 定格慶祝與防連點空窗期 (1.0 秒)
+
+// EEPROM 持久化 Wi-Fi 結構
+#define EEPROM_MAGIC 0x55AA10EC
+struct WifiStorage {
+  uint32_t magic;
+  char ssid[33];
+  char pass[65];
+};
+
+// 預設雲端韌體下載網址 (GitHub Raw 最新版直連)
+const char DEFAULT_CLOUD_URL[] =
+    "https://raw.githubusercontent.com/eric-aicode/aiot/main/"
+    "Project_10SecChallenge/firmware_10SecChallenge.bin";
+
+// --------------------------- 遊戲模式與狀態機 ---------------------------
+enum GameMode {
+  MODE_TIME_LORD = 0,    // 遊戲 1：十秒停秒挑戰 (看誰最準 10.000s)
+  MODE_SPEED_TAPPER = 1, // 遊戲 2：十秒狂拍手速王 (10 秒內狂拍次數)
+  MODE_LIGHTNING = 2,    // 遊戲 3：閃電神經對決 (隨機 2.5~6 秒信號瞬間拔槍)
+  MODE_DINO = 3,         // 遊戲 4：經典離線小恐龍 (Chrome T-Rex 跳躍跑酷)
+  MODE_CLIFF = 4 // 遊戲 5：懸崖勒馬極限煞車 (第 1 拍起跑、第 2 拍極限死剎)
+};
+GameMode currentGameMode = MODE_TIME_LORD;
+
+enum GameState {
+  STATE_READY,   // 歸零就緒，按下按鍵 -> 進入 STATE_RUNNING
+  STATE_RUNNING, // 進行中
+  STATE_RESULT   // 定格顯示成績中 (前 1 秒慶祝鎖定；1 秒後按按鈕 -> 歸零
+                 // STATE_READY)
+};
+GameState currentState = STATE_READY;
+
+unsigned long startTimeMs = 0;
+unsigned long stopTimeMs = 0;
+unsigned long cooldownUntilMs = 0;
+bool hasSentWaitReset = false;
+
+// 手速模式專用變數
+uint32_t tapperHits = 0;
+
+// 閃電對決模式專用變數
+unsigned long signalTriggerTimeMs = 0;
+unsigned long signalStartTimeMs = 0;
+bool hasSignaled = false;
+
+// --------------------------- 電競級 Press-Release 按鍵狀態機
+// --------------------------- 必須完整放開 (Release)
+// 才能再記下一次，按著不放絕對不計次！
+enum ButtonPhysicalState {
+  BTN_STATE_RELEASED, // 按鍵處於放開高電位 (已就緒等待下次按下)
+  BTN_STATE_PRESSED   // 按鍵已按下並計次 (必須等完全放開才能記下一次！)
+};
+ButtonPhysicalState btnPhysState = BTN_STATE_RELEASED;
+unsigned long lastPressTime = 0;
+unsigned long btnPressStartTime = 0;
+unsigned long btnReleaseStartTime = 0;
+bool longPressTriggered = false;
+bool otaPressTriggered = false;
+
+char apName[32] = "Timer10s";
+char chipIdHex[8] = "0000";
+char mdnsHost[16] = "0000";
+
+// LED & 蜂鳴器非阻塞控制
+unsigned long buzzerOffTime = 0;
+bool isBuzzerActive = false;
+unsigned long nextLedBlinkTime = 0;
+bool ledState = false;
+
+// 伺服器與客戶端實例
+DNSServer dnsServer;
+ESP8266WebServer server(80);
+ESP8266HTTPUpdateServer httpUpdater;
+WiFiClient sseClients[MAX_SSE_CLIENTS];
+unsigned long sseConnectTime[MAX_SSE_CLIENTS] = {0};
+unsigned long lastSsePingMs = 0;
+
+// --------------------------- EEPROM Wi-Fi 記憶讀寫 ---------------------------
+unsigned long wifiConnectStartTime = 0;
+bool wifiAttempting = false;
+bool wifiTimedOut = false;
+IPAddress lastMdnsStaIp(0, 0, 0, 0);
+String savedWifiSsid = "";
+String lastOtaError = "尚無紀錄";
+
+void loadWifiFromEEPROM() {
+  EEPROM.begin(sizeof(WifiStorage));
+  WifiStorage cfg;
+  EEPROM.get(0, cfg);
+  if (cfg.magic == EEPROM_MAGIC && strlen(cfg.ssid) > 0) {
+    savedWifiSsid = String(cfg.ssid);
+    Serial.printf("[EEPROM] 讀取到已儲存的 Wi-Fi 設定: SSID=%s\n", cfg.ssid);
+    WiFi.begin(cfg.ssid, cfg.pass);
+    wifiConnectStartTime = millis();
+    wifiAttempting = true;
+    wifiTimedOut = false;
+  } else {
+    savedWifiSsid = "";
+    Serial.println(
+        "[EEPROM] 尚無儲存的外部 Wi-Fi 紀錄，專注本機 SoftAP 模式。");
+    wifiAttempting = false;
+  }
+}
+
+void saveWifiToEEPROM(const String &ssid, const String &pass) {
+  WifiStorage cfg;
+  cfg.magic = EEPROM_MAGIC;
+  memset(cfg.ssid, 0, sizeof(cfg.ssid));
+  memset(cfg.pass, 0, sizeof(cfg.pass));
+  strncpy(cfg.ssid, ssid.c_str(), sizeof(cfg.ssid) - 1);
+  strncpy(cfg.pass, pass.c_str(), sizeof(cfg.pass) - 1);
+
+  EEPROM.put(0, cfg);
+  EEPROM.commit();
+  savedWifiSsid = ssid;
+  Serial.printf(
+      "[EEPROM] 已成功將 Wi-Fi: %s 永久寫入 EEPROM (重新燒錄依然保留)！\n",
+      cfg.ssid);
+}
+
+// --------------------------- 輔助音效與 LED 控制 ---------------------------
+void playAsyncTone(unsigned int freq, unsigned long durationMs) {
+  pinMode(PIN_BUZZER, OUTPUT);
+  tone(PIN_BUZZER, freq);
+  buzzerOffTime = millis() + durationMs;
+  isBuzzerActive = true;
+}
+
+void updateBuzzer() {
+  if (isBuzzerActive && millis() >= buzzerOffTime) {
+    noTone(PIN_BUZZER);
+    isBuzzerActive = false;
+  }
+}
+
+void setLeds(bool on) { digitalWrite(PIN_LED_EXT, on ? HIGH : LOW); }
+
+void updateLeds() {
+  unsigned long now = millis();
+  if (currentState == STATE_READY) {
+    if (now >= nextLedBlinkTime) {
+      ledState = !ledState;
+      setLeds(ledState);
+      nextLedBlinkTime = now + 600;
+    }
+  } else if (currentState == STATE_RUNNING) {
+    if (currentGameMode == MODE_TIME_LORD ||
+        currentGameMode == MODE_SPEED_TAPPER || currentGameMode == MODE_DINO) {
+      setLeds(true);
+    } else if (currentGameMode == MODE_LIGHTNING) {
+      // 閃電對決：信號響起前燈滅(屏息)，信號響起瞬間燈亮！
+      setLeds(hasSignaled);
+    }
+  } else if (currentState == STATE_RESULT) {
+    if (now < cooldownUntilMs) {
+      if (now >= nextLedBlinkTime) {
+        ledState = !ledState;
+        setLeds(ledState);
+        nextLedBlinkTime = now + 100;
+      }
+    } else {
+      setLeds(true);
+    }
+  }
+}
+
+// --------------------------- SSE 廣播事件 (極速零延遲傳輸)
+// ---------------------------
+void broadcastSSE(const String &payload) {
+  String msg = "data: " + payload + "\n\n";
+  for (int i = 0; i < MAX_SSE_CLIENTS; i++) {
+    if (sseClients[i] && sseClients[i].connected()) {
+      sseClients[i].setNoDelay(
+          true); // 關閉 TCP Nagle 演算法，禁止封包緩衝積累！
+      sseClients[i].print(msg);
+      // 不在此處呼叫阻塞型 flush()，交由 TCP 協議棧原生發送，確保 loop()
+      // 與按鍵零卡頓！
+    }
+  }
+}
+
+// --------------------------- 稱號判定函式 ---------------------------
+String calculateRankTimeLord(long deltaMs) {
+  long absDelta = abs(deltaMs);
+  if (absDelta == 0)
+    return "神之領域 (PERFECT!)";
+  if (absDelta <= 50)
+    return "人體節拍器 (GODLIKE)";
+  if (absDelta <= 150)
+    return "時間管理大師 (MASTER)";
+  if (absDelta <= 300)
+    return "黃金直覺 (EXCELLENT)";
+  if (absDelta <= 600)
+    return "還算精準 (GOOD)";
+  return "時空亂流 (MISS)";
+}
+
+String calculateRankTapper(uint32_t hits) {
+  if (hits >= 90)
+    return "神之手速 (GODSPEED!)";
+  if (hits >= 75)
+    return "無影神指 (MASTER)";
+  if (hits >= 60)
+    return "人體加特林 (EXCELLENT)";
+  if (hits >= 45)
+    return "熱血快手 (PRO)";
+  if (hits >= 30)
+    return "靈巧節奏 (GOOD)";
+  return "佛系慢點 (ROOKIE)";
+}
+
+String calculateRankLightning(unsigned long reactMs) {
+  if (reactMs <= 180)
+    return "超神反應 (CYBORG)";
+  if (reactMs <= 220)
+    return "神經反射之神 (GODLIKE)";
+  if (reactMs <= 280)
+    return "電競選手級 (PRO)";
+  if (reactMs <= 350)
+    return "眼明手快 (EXCELLENT)";
+  if (reactMs <= 450)
+    return "常人水準 (NORMAL)";
+  return "樹懶反應 (SLOTH)";
+}
+
+String calculateRankDino(uint32_t score) {
+  if (score >= 2000)
+    return "史前霸主 (TYRANT)";
+  if (score >= 1200)
+    return "跑酷大師 (MASTER)";
+  if (score >= 600)
+    return "迅猛龍神 (RAPTOR)";
+  if (score >= 300)
+    return "健步如飛 (PRO)";
+  if (score >= 100)
+    return "新手破殼 (ROOKIE)";
+  return "出師未捷 (BABY)";
+}
+
+String calculateRankCliff(float distCm, bool busted) {
+  if (busted)
+    return "粉身碎骨 (WASTED)";
+  if (distCm == 0.0f)
+    return "封神之境 0.0cm (ABSOLUTE ZERO!)";
+  if (distCm <= 1.5f)
+    return "神之腳步 (GODLIKE!)";
+  if (distCm <= 5.0f)
+    return "亡命車神 (MASTER)";
+  if (distCm <= 20.0f)
+    return "頂級老司機 (PRO)";
+  if (distCm <= 50.0f)
+    return "安全駕駛 (SAFE)";
+  return "膽小烏龜 (CHICKEN)";
+}
+
+// --------------------------- 核心按鍵動作邏輯 ---------------------------
+void handleActionTrigger() {
+  unsigned long now = millis();
+
+  // ---------------- 模式 0：十秒停秒挑戰 ----------------
+  if (currentGameMode == MODE_TIME_LORD) {
+    if (currentState == STATE_READY) {
+      currentState = STATE_RUNNING;
+      startTimeMs = now;
+      playAsyncTone(1200, 60);
+
+      String json =
+          "{\"type\":\"START\",\"mode\":0,\"time\":" + String(startTimeMs) +
+          "}";
+      broadcastSSE(json);
+      Serial.println("[TIME-LORD] 計時啟動狂飆！");
+    } else if (currentState == STATE_RUNNING) {
+      // 🛡️ 開局 200ms 內防機械彈跳連擊直接定格！
+      if (now - startTimeMs < 200) {
+        return;
+      }
+      currentState = STATE_RESULT;
+      stopTimeMs = now;
+      unsigned long elapsed = stopTimeMs - startTimeMs;
+      long delta = (long)elapsed - 10000;
+      cooldownUntilMs = now + CELEBRATE_MS;
+      hasSentWaitReset = false;
+
+      String rank = calculateRankTimeLord(delta);
+      if (abs(delta) <= 50)
+        playAsyncTone(1760, 150);
+      else
+        playAsyncTone(600, 100);
+
+      String json =
+          "{\"type\":\"STOP\",\"mode\":0,\"elapsed\":" + String(elapsed) +
+          ",\"delta\":" + String(delta) + ",\"rank\":\"" + rank + "\"" +
+          ",\"cooldown\":" + String(CELEBRATE_MS) + "}";
+      broadcastSSE(json);
+      Serial.printf("[TIME-LORD] 定格！時間: %lu ms, 誤差: %ld ms, 評價: %s\n",
+                    elapsed, delta, rank.c_str());
+    } else if (currentState == STATE_RESULT) {
+      if (now < cooldownUntilMs) {
+        Serial.println("[GAME] 1 秒慶祝鎖定中，防連點忽略！");
+      } else {
+        currentState = STATE_READY;
+        playAsyncTone(800, 60);
+        broadcastSSE("{\"type\":\"RESET\",\"mode\":0}");
+        Serial.println("[TIME-LORD] 歸零重置 (00.000)！等待下一次拍擊啟動。");
+      }
+    }
+  }
+  // ---------------- 模式 1：十秒狂拍手速王 ----------------
+  else if (currentGameMode == MODE_SPEED_TAPPER) {
+    if (currentState == STATE_READY) {
+      currentState = STATE_RUNNING;
+      startTimeMs = now;
+      tapperHits = 1;
+      setLeds(true);
+      playAsyncTone(1400, 60);
+
+      String json =
+          "{\"type\":\"START\",\"mode\":1,\"time\":" + String(startTimeMs) +
+          ",\"h\":1}";
+      broadcastSSE(json);
+      Serial.println("[SPEED-TAPPER] 倒數 10 秒狂拍開始！第 1 下！");
+    } else if (currentState == STATE_RUNNING) {
+      tapperHits++;
+      setLeds(true);
+
+      String json = "{\"type\":\"HIT\",\"h\":" + String(tapperHits) + "}";
+      broadcastSSE(json);
+    } else if (currentState == STATE_RESULT) {
+      if (now < cooldownUntilMs) {
+        Serial.println("[GAME] 1 秒慶祝鎖定中，防連點忽略！");
+      } else {
+        currentState = STATE_READY;
+        tapperHits = 0;
+        playAsyncTone(800, 60);
+        broadcastSSE("{\"type\":\"RESET\",\"mode\":1}");
+        Serial.println("[SPEED-TAPPER] 歸零重置 (0)！等待下一次狂拍開始。");
+      }
+    }
+  }
+  // ---------------- 模式 2：閃電神經對決 ----------------
+  else if (currentGameMode == MODE_LIGHTNING) {
+    if (currentState == STATE_READY) {
+      currentState = STATE_RUNNING;
+      startTimeMs = now; // 記錄起跑時間
+      signalTriggerTimeMs = now + random(2500, 6000);
+      hasSignaled = false;
+      signalStartTimeMs = 0;
+      setLeds(false);
+      playAsyncTone(600, 50);
+
+      String json =
+          "{\"type\":\"START\",\"mode\":2,\"time\":" + String(now) + "}";
+      broadcastSSE(json);
+      Serial.println("[LIGHTNING] 屏息凝神！隨機信號準備中 (2.5~6.0s)...");
+    } else if (currentState == STATE_RUNNING) {
+      // 🛡️ 開局 250ms 內防彈跳連擊誤判走火搶拍！
+      if (now - startTimeMs < 250) {
+        return;
+      }
+      // 邊界容差防卡死：若剛好在信號時間到達當下按下，立即結算信號生效！
+      if (!hasSignaled && now >= signalTriggerTimeMs) {
+        hasSignaled = true;
+        signalStartTimeMs = signalTriggerTimeMs;
+      }
+
+      if (!hasSignaled) {
+        // ❌ 違規搶拍偷跑！
+        currentState = STATE_RESULT;
+        cooldownUntilMs =
+            now + 400; // 搶拍只鎖定 400ms，防止玩家連點時感覺當機！
+        hasSentWaitReset = false;
+        playAsyncTone(200, 200);
+        setLeds(false);
+
+        String json = "{\"type\":\"STOP\",\"mode\":2,\"fault\":true,\"rank\":"
+                      "\"走火出局 (FAULT)\",\"cooldown\":400}";
+        broadcastSSE(json);
+        Serial.println("[LIGHTNING] 違規搶拍！信號未響即出手，偷跑出局！");
+      } else {
+        // 🎯 拔槍成功！計算反應毫秒
+        unsigned long reactionMs =
+            (now >= signalStartTimeMs) ? (now - signalStartTimeMs) : 1;
+        currentState = STATE_RESULT;
+        cooldownUntilMs = now + CELEBRATE_MS;
+        hasSentWaitReset = false;
+
+        String rank = calculateRankLightning(reactionMs);
+        if (reactionMs <= 220)
+          playAsyncTone(1760, 200);
+        else
+          playAsyncTone(1000, 150);
+
+        String json =
+            "{\"type\":\"STOP\",\"mode\":2,\"fault\":false,\"time\":" +
+            String(reactionMs) + ",\"rank\":\"" + rank + "\"" +
+            ",\"cooldown\":" + String(CELEBRATE_MS) + "}";
+        broadcastSSE(json);
+        Serial.printf("[LIGHTNING] 拔槍命中！反應時間: %lu ms, 評價: %s\n",
+                      reactionMs, rank.c_str());
+      }
+    } else if (currentState == STATE_RESULT) {
+      if (now < cooldownUntilMs) {
+        Serial.println("[GAME] 1 秒慶祝鎖定中，防連點忽略！");
+      } else {
+        currentState = STATE_READY;
+        hasSignaled = false;
+        playAsyncTone(800, 60);
+        broadcastSSE("{\"type\":\"RESET\",\"mode\":2}");
+        Serial.println("[LIGHTNING] 歸零重置！等待下一次對決。");
+      }
+    }
+  }
+  // ---------------- 模式 3：經典離線小恐龍 ----------------
+  else if (currentGameMode == MODE_DINO) {
+    playAsyncTone(1200, 35); // 經典 8-bit 跳躍短音
+    broadcastSSE("{\"type\":\"DINO_JUMP\"}");
+    Serial.println("[DINO] 拍擊按鈕！小恐龍跳躍 (JUMP)！");
+  }
+  // ---------------- 模式 4：懸崖勒馬極限煞車 (方案 A：第 1 拍狂飆、第 2
+  // 拍急煞) ----------------
+  else if (currentGameMode == MODE_CLIFF) {
+    if (currentState == STATE_READY) {
+      currentState = STATE_RUNNING;
+      startTimeMs = now;
+      setLeds(true);
+      playAsyncTone(1200, 70); // 起跑轟鳴
+      String json =
+          "{\"type\":\"START\",\"mode\":4,\"time\":" + String(startTimeMs) +
+          "}";
+      broadcastSSE(json);
+      Serial.println("[CLIFF] 第 1 拍！油門一拜，朝萬丈懸崖極速狂飆！");
+    } else if (currentState == STATE_RUNNING) {
+      // 🛡️ 僅在起跑後 250ms 內防連點彈跳（避免按鍵觸發當下的機械雜訊誤判為煞車）
+      if (now - startTimeMs < 250) {
+        return;
+      }
+      currentState = STATE_RESULT;
+      stopTimeMs = now;
+      unsigned long elapsed = stopTimeMs - startTimeMs;
+      cooldownUntilMs = now + CELEBRATE_MS;
+      hasSentWaitReset = false;
+      playAsyncTone(2400, 160); // 輪胎尖叫煞車急煞音效
+      String json =
+          "{\"type\":\"BRAKE\",\"mode\":4,\"time\":" + String(stopTimeMs) +
+          ",\"elapsed\":" + String(elapsed) +
+          ",\"cooldown\":" + String(CELEBRATE_MS) + "}";
+      broadcastSSE(json);
+      Serial.printf("[CLIFF] 第 2 拍！緊急死踩煞車 (經過 %lu ms)！！\n",
+                    elapsed);
+    } else if (currentState == STATE_RESULT) {
+      if (now < cooldownUntilMs) {
+        Serial.println("[GAME] 1 秒慶祝鎖定中，防連點忽略！");
+      } else {
+        currentState = STATE_READY;
+        playAsyncTone(800, 60);
+        broadcastSSE("{\"type\":\"RESET\",\"mode\":4}");
+        Serial.println("[CLIFF] 歸零重置！車輛倒車回起點，就緒。");
+      }
+    }
+  }
+}
+
+// --------------------------- Web 路由處理 ---------------------------
+void handleRoot() {
+  // 若為 Apple 系統背景網路驗證 (captive.apple.com)，回傳標準 Success 避免 iPad
+  // 誤判斷網而跳回原本 Wi-Fi
+  if (server.hostHeader().indexOf("captive.apple.com") >= 0) {
+    server.send(
+        200, "text/html",
+        "<HTML><HEAD><TITLE>Success</TITLE></HEAD><BODY>Success</BODY></HTML>");
+    return;
+  }
+  server.send_P(200, "text/html", PAGE_HTML);
+}
+
+void handleVirtualButton() {
+  int count = 1;
+  if (server.hasArg("count")) {
+    count = server.arg("count").toInt();
+    if (count < 1)
+      count = 1;
+    if (count > 50)
+      count = 50;
+  }
+  for (int i = 0; i < count; i++) {
+    handleActionTrigger();
+  }
+  server.send(200, "text/plain", "OK");
+}
+
+void handleSetMode() {
+  if (server.hasArg("set")) {
+    int m = server.arg("set").toInt();
+    if (m >= 0 && m <= 4) {
+      currentGameMode = (GameMode)m;
+    }
+    currentState = STATE_READY;
+    tapperHits = 0;
+    hasSignaled = false;
+    String json =
+        "{\"type\":\"RESET\",\"mode\":" + String(currentGameMode) + "}";
+    broadcastSSE(json);
+    const char *modeNames[] = {"十秒停秒", "十秒手速", "閃電對決", "離線小恐龍",
+                               "懸崖勒馬"};
+    Serial.printf("[GAME] 切換模式為: %s\n", modeNames[currentGameMode]);
+  }
+  server.send(200, "application/json",
+              "{\"mode\":" + String(currentGameMode) + "}");
+}
+
+void handleSSE() {
+  WiFiClient client = server.client();
+  client.setNoDelay(true);
+
+  int slot = -1;
+  // 1. 優先尋找空位或已斷線的槽位
+  for (int i = 0; i < MAX_SSE_CLIENTS; i++) {
+    if (!sseClients[i] || !sseClients[i].connected()) {
+      slot = i;
+      break;
+    }
+  }
+  // 2. 若全部槽位看似已滿 (常見於 Wi-Fi
+  // 切換頻道後遺留的幽靈半開連線)，主動淘汰最舊連線，絕不回 503 鎖死！
+  if (slot == -1) {
+    slot = 0;
+    unsigned long oldest = sseConnectTime[0];
+    for (int i = 1; i < MAX_SSE_CLIENTS; i++) {
+      if (sseConnectTime[i] < oldest) {
+        oldest = sseConnectTime[i];
+        slot = i;
+      }
+    }
+    sseClients[slot].stop();
+  }
+
+  sseClients[slot] = client;
+  sseClients[slot].setNoDelay(true);
+  sseConnectTime[slot] = millis();
+
+  client.println("HTTP/1.1 200 OK");
+  client.println("Content-Type: text/event-stream;charset=UTF-8");
+  client.println("Cache-Control: no-cache");
+  client.println("Connection: keep-alive");
+  client.println("Access-Control-Allow-Origin: *");
+  client.println();
+  client.flush();
+
+  if (currentState == STATE_RUNNING) {
+    String json = "{\"type\":\"START\",\"mode\":" + String(currentGameMode) +
+                  ",\"time\":" + String(startTimeMs) +
+                  ",\"h\":" + String(tapperHits) + "}";
+    client.print("data: " + json + "\n\n");
+  } else if (currentState == STATE_READY) {
+    client.print("data: {\"type\":\"RESET\",\"mode\":" +
+                 String(currentGameMode) + "}\n\n");
+  } else {
+    client.print("data: {\"type\":\"WAIT_RESET\",\"mode\":" +
+                 String(currentGameMode) + "}\n\n");
+  }
+}
+
+// --------------------------- Wi-Fi 管理 API ---------------------------
+void handleWifiStatus() {
+  String safeOtaErr = lastOtaError;
+  safeOtaErr.replace("\"", "'");
+  safeOtaErr.replace("\\", "/");
+  String safeSavedSsid = savedWifiSsid;
+  safeSavedSsid.replace("\"", "'");
+
+  String json = "{";
+  json += "\"connected\":" +
+          String(WiFi.status() == WL_CONNECTED ? "true" : "false") + ",";
+  json += "\"ssid\":\"" + WiFi.SSID() + "\",";
+  json += "\"ip\":\"" +
+          (WiFi.status() == WL_CONNECTED ? WiFi.localIP().toString() : "") +
+          "\",";
+  json +=
+      "\"rssi\":" + String(WiFi.status() == WL_CONNECTED ? WiFi.RSSI() : 0) +
+      ",";
+  json += "\"ap_ip\":\"" + WiFi.softAPIP().toString() + "\",";
+  json += "\"ap_name\":\"" + String(apName) + "\",";
+  json += "\"chip_id\":\"" + String(chipIdHex) + "\",";
+  json += "\"mdns\":\"" + String(mdnsHost) + ".local\",";
+  json += "\"flash_kb\":" + String(ESP.getFlashChipRealSize() / 1024) + ",";
+  json += "\"sketch_kb\":" + String(ESP.getSketchSize() / 1024) + ",";
+  json += "\"free_sketch_kb\":" + String(ESP.getFreeSketchSpace() / 1024) + ",";
+  json += "\"heap\":" + String(ESP.getFreeHeap()) + ",";
+  json += "\"max_blk\":" + String(ESP.getMaxFreeBlockSize()) + ",";
+  json += "\"saved_ssid\":\"" + safeSavedSsid + "\",";
+  json += "\"last_ota_err\":\"" + safeOtaErr + "\"";
+  json += "}";
+  server.send(200, "application/json", json);
+}
+
+void handleWifiScan() {
+  int n = WiFi.scanNetworks();
+  String json = "[";
+  for (int i = 0; i < n; ++i) {
+    if (i > 0)
+      json += ",";
+    json += "{\"ssid\":\"" + WiFi.SSID(i) +
+            "\",\"rssi\":" + String(WiFi.RSSI(i)) + ",\"lock\":" +
+            String(WiFi.encryptionType(i) == ENC_TYPE_NONE ? "false" : "true") +
+            "}";
+  }
+  json += "]";
+  server.send(200, "application/json", json);
+}
+
+void handleWifiConnect() {
+  if (!server.hasArg("ssid")) {
+    server.send(400, "text/plain", "Missing SSID");
+    return;
+  }
+  String ssid = server.arg("ssid");
+  String pass = server.hasArg("pass") ? server.arg("pass") : "";
+
+  Serial.printf("[WIFI] 收到連線要求: SSID=%s\n", ssid.c_str());
+  saveWifiToEEPROM(ssid, pass);
+  WiFi.disconnect(false); // 先乾淨斷開舊外部 Wi-Fi，避免殘留 WL_CONNECTED 誤判
+  lastMdnsStaIp = IPAddress(0, 0, 0, 0);
+  WiFi.begin(ssid.c_str(), pass.c_str());
+
+  wifiConnectStartTime = millis();
+  wifiAttempting = true;
+  wifiTimedOut = false;
+
+  server.send(200, "application/json", "{\"status\":\"CONNECTING\"}");
+}
+
+// --------------------------- 雲端 OTA 更新引擎 ---------------------------
+void playBlockingTone(unsigned int freq, unsigned long ms) {
+  pinMode(PIN_BUZZER, OUTPUT);
+  tone(PIN_BUZZER, freq);
+  delay(ms);
+  noTone(PIN_BUZZER);
+}
+
+String extractHostFromUrl(const String &url) {
+  int start = url.indexOf("://");
+  start = (start >= 0) ? start + 3 : 0;
+  int end = url.indexOf('/', start);
+  String host = (end >= 0) ? url.substring(start, end) : url.substring(start);
+  int colon = host.indexOf(':');
+  if (colon >= 0)
+    host = host.substring(0, colon);
+  return host;
+}
+
+void performCloudOTA(const String &url) {
+  Serial.printf("[CLOUD-OTA] 🚀 啟動雲端 OTA 一鍵更新: %s\n", url.c_str());
+  lastOtaError = "準備更新中...";
+
+  // 1. 三連升調啟動音效（聽到後即可放開按鈕！）
+  playBlockingTone(1000, 90);
+  delay(35);
+  playBlockingTone(1400, 90);
+  delay(35);
+  playBlockingTone(2000, 140);
+
+  // 2. 關閉 Wi-Fi 省電休眠，確保 HTTPS 高速穩定不斷流！
+  WiFi.setSleepMode(WIFI_NONE_SLEEP);
+
+  // 若外部 Wi-Fi 尚未連上，嘗試用 EEPROM 記憶補連最多 15 秒
+  if (WiFi.status() != WL_CONNECTED) {
+    WifiStorage cfg;
+    EEPROM.get(0, cfg);
+    if (cfg.magic == EEPROM_MAGIC && strlen(cfg.ssid) > 0) {
+      Serial.printf("[CLOUD-OTA] 外部 Wi-Fi 未連線，嘗試補連: %s ...\n",
+                    cfg.ssid);
+      WiFi.begin(cfg.ssid, cfg.pass);
+      unsigned long waitStart = millis();
+      bool blink = false;
+      while (WiFi.status() != WL_CONNECTED && millis() - waitStart < 15000) {
+        blink = !blink;
+        setLeds(blink);
+        delay(200);
+        yield();
+      }
+    }
+  }
+
+  if (WiFi.status() != WL_CONNECTED) {
+    if (savedWifiSsid.length() == 0) {
+      lastOtaError = "未設定外部 Wi-Fi (EEPROM 空白)";
+    } else {
+      lastOtaError = "連不上 Wi-Fi (" + savedWifiSsid + ") st=" + String(WiFi.status());
+    }
+    Serial.printf("[CLOUD-OTA] ❌ %s\n", lastOtaError.c_str());
+    // ❌ Wi-Fi 未連線專屬音效：2 聲短低音「嘟-嘟」（與下載失敗區分！）
+    for (int i = 0; i < 2; i++) {
+      setLeds(true);
+      playBlockingTone(250, 140);
+      setLeds(false);
+      delay(90);
+    }
+    return;
+  }
+
+  // 3. 釋放背景連線 RAM（停掉 WebServer/SSE/DNS/mDNS，但不切換 WiFi.mode 以免踢斷外部 STA！）
+  // 💡 進入連線階段：按鈕燈「恆亮」，明確告知已連上 Wi-Fi、正在連線 GitHub
+  setLeds(true);
+  for (int i = 0; i < MAX_SSE_CLIENTS; i++) {
+    if (sseClients[i])
+      sseClients[i].stop();
+  }
+  server.stop();
+  dnsServer.stop();
+  MDNS.end();
+  delay(120);
+  Serial.printf("[CLOUD-OTA] 釋放記憶體完成，IP: %s, 可用 Heap: %u bytes, MaxBlk: %u bytes\n",
+                WiFi.localIP().toString().c_str(), ESP.getFreeHeap(),
+                ESP.getMaxFreeBlockSize());
+
+  // 4. 設定進度燈號、25秒長逾時與四音凱旋成功音效
+  // 💡 真正開始下載寫入 Flash 時：每 80ms 翻轉一次 (每秒約閃 6 次俐落極速急閃)
+  ESPhttpUpdate.setClientTimeout(25000); // 放寬至 25 秒，杜絕慢速 Wi-Fi 握手超時！
+  ESPhttpUpdate.rebootOnUpdate(true);
+  ESPhttpUpdate.setFollowRedirects(HTTPC_STRICT_FOLLOW_REDIRECTS);
+  ESPhttpUpdate.onProgress([](int cur, int total) {
+    static unsigned long lastBlinkMs = 0;
+    static bool otaBlink = false;
+    unsigned long nowMs = millis();
+    if (nowMs - lastBlinkMs >= 80) {
+      lastBlinkMs = nowMs;
+      otaBlink = !otaBlink;
+      digitalWrite(PIN_LED_EXT, otaBlink ? HIGH : LOW);
+    }
+  });
+  ESPhttpUpdate.onEnd([]() {
+    digitalWrite(PIN_LED_EXT, HIGH);
+    // 🎉 成功過關凱旋四音 (Do-Mi-Sol-高Do)，一聽就知道 100% 燒錄成功！
+    playBlockingTone(1046, 90);
+    delay(25);
+    playBlockingTone(1318, 90);
+    delay(25);
+    playBlockingTone(1568, 90);
+    delay(25);
+    playBlockingTone(2093, 240);
+    delay(200);
+    digitalWrite(PIN_LED_EXT, LOW);
+  });
+
+  // 5. 開始下載並寫入 Flash（內建「晶片錯峰排隊 + 隨機退避重試 5 次」，多顆同時按也不撞車！）
+  // 先依晶片 ID 隨機錯開 0.2 ~ 3.6 秒，避免多顆同時按下去瞬間擠爆同一個 2.4GHz 頻道！
+  unsigned long initialStaggerMs = ((ESP.getChipId() % 4) * 900) + random(200, 900);
+  Serial.printf("[CLOUD-OTA] 錯峰排隊等待 %lu ms 後開始連線...\n", initialStaggerMs);
+  unsigned long staggerStart = millis();
+  while (millis() - staggerStart < initialStaggerMs) {
+    setLeds(((millis() - staggerStart) / 300) % 2 == 0);
+    delay(50);
+    yield();
+  }
+
+  t_httpUpdate_return ret = HTTP_UPDATE_FAILED;
+  const int MAX_OTA_ATTEMPTS = 5;
+  for (int attempt = 1; attempt <= MAX_OTA_ATTEMPTS; attempt++) {
+    if (WiFi.status() != WL_CONNECTED) {
+      lastOtaError = "下載途中 Wi-Fi 斷線 (st=" + String(WiFi.status()) + ")";
+      Serial.println("[CLOUD-OTA] Wi-Fi 途中斷線，中止重試。");
+      break;
+    }
+    setLeds(true); // 連線中恆亮
+    uint32_t heapBefore = ESP.getFreeHeap();
+    uint32_t blkBefore = ESP.getMaxFreeBlockSize();
+    Serial.printf("[CLOUD-OTA] 第 %d/%d 次嘗試下載 (Heap: %u, MaxBlk: %u)...\n",
+                  attempt, MAX_OTA_ATTEMPTS, heapBefore, blkBefore);
+
+    String sslDiag = "";
+    if (url.startsWith("https://")) {
+      WiFiClientSecure secureClient;
+      secureClient.setInsecure();
+      secureClient.setBufferSizes(16384, 512);
+      secureClient.setTimeout(25000);
+      ret = ESPhttpUpdate.update(secureClient, url);
+      if (ret != HTTP_UPDATE_OK) {
+        char sslBuf[64] = {0};
+        int sslErr = secureClient.getLastSSLError(sslBuf, sizeof(sslBuf));
+        if (sslErr != 0) {
+          sslDiag = " SSL(" + String(sslErr) + "):" + String(sslBuf);
+        }
+      }
+    } else {
+      WiFiClient plainClient;
+      plainClient.setTimeout(25000);
+      ret = ESPhttpUpdate.update(plainClient, url);
+    }
+
+    if (ret == HTTP_UPDATE_OK || ret == HTTP_UPDATE_NO_UPDATES) {
+      lastOtaError = "更新成功";
+      break;
+    }
+    int errCode = ESPhttpUpdate.getLastError();
+    String errStr = ESPhttpUpdate.getLastErrorString();
+    lastOtaError = "Err(" + String(errCode) + ") " + errStr + sslDiag +
+                   " [Heap:" + String(heapBefore / 1024) + "K Blk:" +
+                   String(blkBefore / 1024) + "K RSSI:" + String(WiFi.RSSI()) +
+                   "]";
+    Serial.printf("[CLOUD-OTA] 第 %d 次失敗: %s\n", attempt,
+                  lastOtaError.c_str());
+    if (attempt < MAX_OTA_ATTEMPTS) {
+      // 🔀 隨機指數退避 (2~5s -> 4~8s -> 5~10s -> 6~12s)，自動讓道給正在全速下載的按鈕，錯峰接力過關！
+      unsigned long minBackoff = (attempt == 1) ? 2000 : (attempt == 2) ? 4000 : (attempt == 3) ? 5000 : 6000;
+      unsigned long maxBackoff = (attempt == 1) ? 5000 : (attempt == 2) ? 8000 : (attempt == 3) ? 10000 : 12000;
+      unsigned long waitMs = random(minBackoff, maxBackoff);
+      Serial.printf("[CLOUD-OTA] 頻道忙碌，隨機退避 %lu ms 後重試...\n", waitMs);
+      unsigned long bStart = millis();
+      while (millis() - bStart < waitMs) {
+        setLeds(((millis() - bStart) / 250) % 2 == 0);
+        delay(50);
+        yield();
+      }
+    }
+  }
+
+  // 6. 若 3 次皆未成功重啟，發出「長低音下滑警報」並恢復 DNS/mDNS 服務
+  if (ret == HTTP_UPDATE_OK) {
+    Serial.println("[CLOUD-OTA] 更新成功，正在自動重啟！");
+    return;
+  }
+
+  // ❌ 下載/燒錄失敗專屬音效：長低音下滑「嗡——嗚——」
+  setLeds(true);
+  playBlockingTone(420, 260);
+  setLeds(false);
+  delay(60);
+  setLeds(true);
+  playBlockingTone(220, 420);
+  setLeds(false);
+
+  // 自動恢復 WebServer + DNS + mDNS，絕不當機！
+  server.begin();
+  dnsServer.setErrorReplyCode(DNSReplyCode::NoError);
+  dnsServer.start(DNS_PORT, "*", IPAddress(192, 168, 4, 1));
+  if (MDNS.begin(mdnsHost)) {
+    MDNS.addService("http", "tcp", 80);
+  }
+  Serial.println("[CLOUD-OTA] 已自動恢復 WebServer、DNS 與 mDNS 網頁服務。");
+}
+
+void handleCloudOTA() {
+  String url = server.hasArg("url") && server.arg("url").length() > 5
+                   ? server.arg("url")
+                   : String(DEFAULT_CLOUD_URL);
+  Serial.printf("[CLOUD-OTA] 網頁觸發板子端更新: %s\n", url.c_str());
+
+  if (WiFi.status() != WL_CONNECTED) {
+    server.send(400, "text/plain", "請先連線至外部 Wi-Fi 才能進行雲端更新！");
+    return;
+  }
+
+  server.send(200, "text/plain",
+              "雲端更新已啟動！按鈕燈將高速閃爍，完成後會自動重開機...");
+  delay(150);
+
+  performCloudOTA(url);
+}
+
+// --------------------------- 初始化設定 ---------------------------
+void setup() {
+  Serial.begin(115200);
+  delay(100);
+  Serial.println("\n\n========================================");
+  Serial.println("⏱️  十秒挑戰雙競技 (Time Lord & Speed Tapper)");
+  Serial.println("========================================");
+
+  pinMode(PIN_BUTTON, INPUT_PULLUP);
+  pinMode(PIN_VIRTUAL_GND, OUTPUT);
+  digitalWrite(PIN_VIRTUAL_GND, LOW);
+  pinMode(PIN_VIRTUAL_GND2, OUTPUT);
+  digitalWrite(PIN_VIRTUAL_GND2, LOW);
+  pinMode(PIN_LED_EXT, OUTPUT);
+  digitalWrite(PIN_LED_EXT, LOW);
+  pinMode(PIN_BUZZER, OUTPUT);
+  digitalWrite(PIN_BUZZER, LOW);
+
+  uint32_t chipId = ESP.getChipId();
+  randomSeed(micros() ^ ESP.getCycleCount());
+  snprintf(chipIdHex, sizeof(chipIdHex), "%04X", (uint16_t)(chipId & 0xFFFF));
+  snprintf(mdnsHost, sizeof(mdnsHost), "%04x", (uint16_t)(chipId & 0xFFFF));
+  snprintf(apName, sizeof(apName), "Timer10s_%s", chipIdHex);
+
+  WiFi.mode(WIFI_AP_STA);
+  WiFi.softAPConfig(IPAddress(192, 168, 4, 1), IPAddress(192, 168, 4, 1),
+                    IPAddress(255, 255, 255, 0));
+  WiFi.softAP(apName, "", 1); // 固定在 Channel 1，絕不隨外部 Wi-Fi 頻道漂移！
+
+  loadWifiFromEEPROM();
+
+  Serial.printf("[WIFI] 專屬熱點: %s (http://192.168.4.1/)\n", apName);
+
+  if (MDNS.begin(mdnsHost)) {
+    MDNS.addService("http", "tcp", 80);
+    Serial.printf("[mDNS] 專屬短網址支援: http://%s.local/\n", mdnsHost);
+  }
+
+  dnsServer.setErrorReplyCode(DNSReplyCode::NoError);
+  dnsServer.start(DNS_PORT, "*", IPAddress(192, 168, 4, 1));
+
+  server.on("/", HTTP_GET, handleRoot);
+  server.on("/events", HTTP_GET, handleSSE);
+  server.on("/api/button", HTTP_POST, handleVirtualButton);
+  server.on("/api/mode", HTTP_POST, handleSetMode);
+  server.on("/api/mode", HTTP_GET, []() {
+    server.send(200, "application/json",
+                "{\"mode\":" + String(currentGameMode) + "}");
+  });
+  server.on("/api/wifi/status", HTTP_GET, handleWifiStatus);
+  server.on("/api/wifi/scan", HTTP_GET, handleWifiScan);
+  server.on("/api/wifi/connect", HTTP_POST, handleWifiConnect);
+  server.on("/api/ota/cloud", HTTP_POST, handleCloudOTA);
+
+  // 🛡️ iPadOS / iOS / Android / Windows 防跳走模式：
+  // 針對各系統的網路連線探測直接回傳「標準驗證成功訊號」，避免
+  // iPad/手機因判定「無網際網路」而自動斷線跳回原本有網路的 SSID！
+  server.on("/hotspot-detect.html", HTTP_GET, []() {
+    server.send(
+        200, "text/html",
+        "<HTML><HEAD><TITLE>Success</TITLE></HEAD><BODY>Success</BODY></HTML>");
+  });
+  server.on("/library/test/success.html", HTTP_GET, []() {
+    server.send(
+        200, "text/html",
+        "<HTML><HEAD><TITLE>Success</TITLE></HEAD><BODY>Success</BODY></HTML>");
+  });
+  server.on("/success.txt", HTTP_GET,
+            []() { server.send(200, "text/plain", "success\n"); });
+  server.on("/generate_204", HTTP_GET,
+            []() { server.send(204, "text/plain", ""); });
+  server.on("/gen_204", HTTP_GET, []() { server.send(204, "text/plain", ""); });
+  server.on("/mobile/status.php", HTTP_GET,
+            []() { server.send(204, "text/plain", ""); });
+  server.on("/canonical.html", HTTP_GET, []() {
+    server.send(
+        200, "text/html",
+        "<meta http-equiv=\"refresh\" "
+        "content=\"0;url=https://support.mozilla.org/kb/captive-portal\"/>");
+  });
+  server.on("/ncsi.txt", HTTP_GET,
+            []() { server.send(200, "text/plain", "Microsoft NCSI"); });
+  server.on("/connecttest.txt", HTTP_GET,
+            []() { server.send(200, "text/plain", "Microsoft Connect Test"); });
+  server.on("/fwlink", HTTP_GET,
+            []() { server.send(200, "text/plain", "Microsoft Connect Test"); });
+
+  server.onNotFound([]() {
+    String uri = server.uri();
+    String host = server.hostHeader();
+    if (host.indexOf("captive.apple.com") >= 0) {
+      server.send(200, "text/html",
+                  "<HTML><HEAD><TITLE>Success</TITLE></HEAD><BODY>Success</"
+                  "BODY></HTML>");
+      return;
+    }
+    if (host.indexOf("connectivitycheck") >= 0 ||
+        host.indexOf("clients3.google.com") >= 0) {
+      server.send(204, "text/plain", "");
+      return;
+    }
+    // 靜態資源未命中 (如 favicon.ico, .css, .js, .png, .map, /css2) 一律
+    // 404，防止反覆傳送 110KB HTML 耗盡 TCP 記憶體！
+    if (uri.endsWith(".ico") || uri.endsWith(".css") || uri.endsWith(".js") ||
+        uri.endsWith(".png") || uri.endsWith(".map") || uri.endsWith(".jpg") ||
+        uri.startsWith("/css2")) {
+      server.send(404, "text/plain", "Not Found");
+      return;
+    }
+    server.sendHeader("Location", "http://192.168.4.1/", true);
+    server.send(302, "text/plain", "");
+  });
+
+  httpUpdater.setup(&server, "/update");
+  Serial.println("[OTA] 本地韌體更新: http://192.168.4.1/update");
+
+  server.begin();
+  Serial.println("[WEB] 伺服器啟動完成，進入歸零就緒狀態。");
+
+  playAsyncTone(880, 80);
+}
+
+// --------------------------- 主循環 ---------------------------
+void loop() {
+  dnsServer.processNextRequest();
+  server.handleClient();
+  MDNS.update();
+  updateBuzzer();
+  updateLeds();
+
+  unsigned long now = millis();
+
+  // 外部 Wi-Fi 連線逾時保護：若 7 秒內未連上外部 Wi-Fi
+  // (例如換環境至學校)，自動停止後台搜尋 避免 STA 後台頻道跳躍 (Channel
+  // Hopping) 造成 SoftAP 熱點封包遺失或瞬斷！
+  if (wifiAttempting && !wifiTimedOut) {
+    if (WiFi.status() == WL_CONNECTED) {
+      wifiAttempting = false;
+      Serial.printf("[WIFI] 成功連線外部 Wi-Fi，區網 IP: %s\n",
+                    WiFi.localIP().toString().c_str());
+    } else if (now - wifiConnectStartTime >= 10000) {
+      wifiTimedOut = true;
+      wifiAttempting = false;
+      WiFi.disconnect(false);
+      Serial.println("[WIFI] 外部 Wi-Fi 連線逾時 "
+                     "(非原本環境)，已停止後台搜尋以鎖定本機熱點穩定！");
+    }
+  }
+
+  // 🌐 每當成功連上外部 Wi-Fi 或取得新區網 IP 時，立即重啟並重新廣播 mDNS，確保
+  // http://<4碼>.local/ 秒速生效！
+  if (WiFi.status() == WL_CONNECTED) {
+    IPAddress curIp = WiFi.localIP();
+    if (curIp != IPAddress(0, 0, 0, 0) && curIp != lastMdnsStaIp) {
+      lastMdnsStaIp = curIp;
+      MDNS.end();
+      if (MDNS.begin(mdnsHost)) {
+        MDNS.addService("http", "tcp", 80);
+        Serial.printf("[mDNS] 已於新區網 (%s) 重新廣播: http://%s.local/\n",
+                      curIp.toString().c_str(), mdnsHost);
+      }
+    }
+  }
+
+  // 💓 SSE 心跳保活與幽靈連線清理 (每 6 秒發送一次，手速狂拍執行中暫停以保 100%
+  // 極速)
+  if (!(currentGameMode == MODE_SPEED_TAPPER &&
+        currentState == STATE_RUNNING)) {
+    if (now - lastSsePingMs >= 6000) {
+      lastSsePingMs = now;
+      broadcastSSE("{\"type\":\"PING\"}");
+    }
+  }
+
+  // 手速狂拍模式：倒數 10 秒時間到自動結算！
+  if (currentGameMode == MODE_SPEED_TAPPER && currentState == STATE_RUNNING) {
+    if (now - startTimeMs >= 10000) {
+      currentState = STATE_RESULT;
+      stopTimeMs = now;
+      cooldownUntilMs = now + CELEBRATE_MS;
+      hasSentWaitReset = false;
+
+      float cps = (float)tapperHits / 10.0;
+      String rank = calculateRankTapper(tapperHits);
+
+      if (tapperHits >= 75)
+        playAsyncTone(1760, 200);
+      else
+        playAsyncTone(880, 150);
+
+      String json =
+          "{\"type\":\"STOP\",\"mode\":1,\"hits\":" + String(tapperHits) +
+          ",\"cps\":" + String(cps, 1) + ",\"rank\":\"" + rank + "\"" +
+          ",\"cooldown\":" + String(CELEBRATE_MS) + "}";
+      broadcastSSE(json);
+      Serial.printf(
+          "[SPEED-TAPPER] 10秒時間到！總點擊: %u 下, CPS: %.1f, 評價: %s\n",
+          tapperHits, cps, rank.c_str());
+    }
+  }
+
+  // 閃電對決模式：隨機信號時間到達，瞬間發射綠光與響亮信號！
+  if (currentGameMode == MODE_LIGHTNING && currentState == STATE_RUNNING) {
+    if (!hasSignaled && now >= signalTriggerTimeMs) {
+      hasSignaled = true;
+      signalStartTimeMs = now;
+      setLeds(true);
+      playAsyncTone(1800, 150);
+      broadcastSSE("{\"type\":\"LIGHTNING_SIGNAL\"}");
+      Serial.println("[LIGHTNING] ⚡ 信號暴閃！BANG！火速拔槍！");
+    }
+  }
+
+  // 懸崖勒馬模式：若狂飆超過 2.8 秒都未踩煞車，判定衝落懸崖粉身碎骨！
+  if (currentGameMode == MODE_CLIFF && currentState == STATE_RUNNING) {
+    if (now - startTimeMs >= 2800) {
+      currentState = STATE_RESULT;
+      stopTimeMs = now;
+      cooldownUntilMs = now + CELEBRATE_MS;
+      hasSentWaitReset = false;
+      playAsyncTone(160, 250); // 墜崖慘叫蜂鳴
+      broadcastSSE("{\"type\":\"CLIFF_TIMEOUT\",\"mode\":4}");
+      Serial.println("[CLIFF] 超時未踩煞車！直直衝落萬丈懸崖，粉身碎骨！");
+    }
+  }
+
+  // 1 秒慶祝結束後，提示玩家可拍擊歸零
+  if (currentState == STATE_RESULT) {
+    if (now >= cooldownUntilMs && !hasSentWaitReset) {
+      hasSentWaitReset = true;
+      broadcastSSE(
+          "{\"type\":\"WAIT_RESET\",\"mode\":" + String(currentGameMode) + "}");
+      Serial.println("[GAME] 1 秒慶祝結束，提示玩家按按鈕歸零！");
+    }
+  }
+
+  // --------------------------- 🎯 電競級 0ms 瞬發 Press-Release 按鍵引擎
+  // --------------------------- 按下的瞬間 (Falling Edge) 0ms
+  // 零延遲立即響應，毫秒不差！ 手速模式 (Mode 1)：鎖定 25ms (支援高達 40
+  // CPS)，放開連續保持 8ms 一般模式 (Mode 0, 2, 3, 4)：鎖定 60ms，放開連續保持
+  // 18ms，徹底根除任何連擊彈跳！
+  int pinVal = digitalRead(PIN_BUTTON);
+  unsigned long lockoutMs = (currentGameMode == MODE_SPEED_TAPPER) ? 25 : 60;
+  unsigned long releaseMs = (currentGameMode == MODE_SPEED_TAPPER) ? 8 : 18;
+
+  if (btnPhysState == BTN_STATE_RELEASED) {
+    // 當前處於放開狀態：只要檢測到 LOW 且距上次按下 >= lockoutMs，立即 0ms
+    // 觸發！
+    if (pinVal == LOW) {
+      if (now - lastPressTime >= lockoutMs) {
+        btnPhysState = BTN_STATE_PRESSED;
+        lastPressTime = now;
+        btnPressStartTime = now;
+        btnReleaseStartTime = 0;
+        longPressTriggered = false;
+        otaPressTriggered = false;
+        handleActionTrigger(); // ⚡ 零延遲瞬發！
+      }
+    }
+  } else { // btnPhysState == BTN_STATE_PRESSED
+    // 👑 實體大按鈕長按 1.8 秒切換模式（長按 1.8
+    // 秒強制切換至下一模式並歸零，手速狂拍期間因快速放開絕不誤觸）
+    if (!longPressTriggered && (now - btnPressStartTime >= 1800)) {
+      longPressTriggered = true;
+      int nextMode = ((int)currentGameMode + 1) % 5;
+      currentGameMode = (GameMode)nextMode;
+      currentState = STATE_READY;
+      tapperHits = 0;
+      hasSignaled = false;
+
+      // 純非阻塞音效，無 delay()，絕不卡頓主循環！
+      playAsyncTone(1760, 150);
+      setLeds(true);
+      buzzerOffTime = now + 150;
+
+      String json =
+          "{\"type\":\"RESET\",\"mode\":" + String(currentGameMode) + "}";
+      broadcastSSE(json);
+
+      const char *modeNames[] = {"十秒停秒", "十秒手速", "閃電對決",
+                                 "離線小恐龍", "懸崖勒馬"};
+      Serial.printf("[BUTTON] 實體按鈕長按 1.8s 切換模式為: %s\n",
+                    modeNames[currentGameMode]);
+    }
+
+    // 🚀 實體大按鈕持續長按 8.0 秒：免開網頁直接觸發 GitHub 雲端 OTA 一鍵更新！
+    if (!otaPressTriggered && (now - btnPressStartTime >= 8000)) {
+      otaPressTriggered = true;
+      Serial.println("[BUTTON] 實體按鈕長按 8.0s！啟動免開網頁 GitHub 雲端 OTA "
+                     "一鍵更新！");
+      performCloudOTA(String(DEFAULT_CLOUD_URL));
+      lastPressTime = millis();
+      if (digitalRead(PIN_BUTTON) == HIGH) {
+        btnPhysState = BTN_STATE_RELEASED;
+        btnReleaseStartTime = 0;
+        longPressTriggered = false;
+        otaPressTriggered = false;
+      }
+      return;
+    }
+
+    // 嚴格釋放確認：必須完全放開連續保持 HIGH 達 releaseMs，任何 LOW
+    // 都會重置釋放計時！
+    if (pinVal == HIGH) {
+      if (btnReleaseStartTime == 0) {
+        btnReleaseStartTime = now;
+      }
+      if (now - btnReleaseStartTime >= releaseMs) {
+        btnPhysState = BTN_STATE_RELEASED;
+        btnReleaseStartTime = 0;
+        longPressTriggered = false;
+        otaPressTriggered = false;
+
+        // 🦖 模式 3 (經典小恐龍)：實體按鍵放開時廣播
+        // DINO_RELEASE，達成短按小跳、按住大跳！
+        if (currentGameMode == MODE_DINO) {
+          broadcastSSE("{\"type\":\"DINO_RELEASE\"}");
+        }
+      }
+    } else {
+      btnReleaseStartTime = 0;
+    }
+  }
+}

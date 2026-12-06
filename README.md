@@ -27,6 +27,8 @@
 | **Stage 3A** | [`Stage3A_ShuttleRun/`](./Stage3A_ShuttleRun/) | `Stage3A_ShuttleRun.ino` | `firmware_Stage3A.bin` | **雙板通用直線多趟折返跑**<br>• 單一韌體：誰先按按鈕誰是主控<br>• 0ms 下降緣觸發 ＋ Captive Portal 彈窗<br>• 支援 1~4 趟體適能折返跑 |
 | **Stage 3B (主)** | [`Stage3B_Master/`](./Stage3B_Master/) | `Stage3B_Master.ino` | `firmware_Stage3B_Master.bin` | **多節點星狀主控閘道 (Pod 0)**<br>• 拍擊動態收編 (Tap-to-Enroll)<br>• 雷達呼叫 (Blink-to-Find)<br>• 1➔2➔3➔4 跑跑卡丁車循序闖關跑 |
 | **Stage 3B (從)** | [`Stage3B_Slave/`](./Stage3B_Slave/) | `Stage3B_Slave.ino` | `firmware_Stage3B_Slave.bin` | **極簡邊緣敏捷子機 (Pod 1~3)**<br>• 雙拍心跳脈衝待命 (1000ms)<br>• 當前目標 80ms 爆亮快閃引導衝刺 |
+| **旗艦七合一** | [`Project_10SecChallenge/`](./Project_10SecChallenge/) | `Project_10SecChallenge.ino` | `firmware_10SecChallenge.bin` | **ArenaPod 七合一單鍵競技場（最新主力版）**<br>• 0 停秒 / 1 手速 / 2 閃電 / 3 小恐龍 / 4 懸崖煞車 / 5 摩天疊疊樂 / 6 噴射背包穿洞<br>• 雙模 Wi-Fi + 4 碼 mDNS + 觀戰鎖定 + 長按 1.8 秒切模式 + 長按 8 秒 GitHub 雲端 OTA |
+| **五合一備份** | [`history/Project_10SecChallenge_v5_backup/`](./history/Project_10SecChallenge_v5_backup/) | `Project_10SecChallenge.ino` | `firmware_10SecChallenge.bin` | **ArenaPod 五合一穩定備份版（2026-12-06 留存）**<br>• 升級七合一前之最後穩定版（Commit `b035672`），保留完整原始碼與已編譯 `.bin` 供隨時還原 |
 
 ---
 
