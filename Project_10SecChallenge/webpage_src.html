@@ -772,9 +772,10 @@
       <canvas id="jetpackCanvas" width="800" height="300" style="width:100%; max-height:64vh; height:auto; background:#070c18; border:2px solid #1e293b; border-radius:14px; box-shadow:0 12px 36px rgba(0,0,0,0.85); touch-action:none; display:block;"></canvas>
     </div>
 
-    <!-- 視圖 7：⚡ 108 課綱英文單字是非閃電戰 (Word True / False) -->
+    <!-- 視圖 7：⚡ 108 課綱英文單字 / 自訂題庫是非閃電戰 (Word True / False) -->
     <div id="boxVocabTF" class="vocab-stage">
       <div class="vocab-ctrl-bar">
+        <button class="vocab-pill" id="btnTfSource" onclick="openCustomVocabDrawer()">📚 題庫: 108課綱2000字</button>
         <button class="vocab-pill" id="btnTfTime" onclick="cycleVocabTime(7)">⏱️ 限時: 45s</button>
         <button class="vocab-pill" id="btnTfDiff" onclick="cycleVocabDiff()">📈 難度: 🔥 漸進 Lv1→3</button>
         <button class="vocab-pill" id="btnTfSpeech" onclick="toggleVocabSpeech()">🔊 英文發音: 開</button>
@@ -782,20 +783,21 @@
       <div class="vocab-hud">
         <div class="vocab-timer" id="tfTimerEl">45.0s</div>
         <div class="vocab-level-tag" id="tfLevelBadge">📚 載入字庫中...</div>
-        <div class="vocab-score-wrap">✅ <span id="tfScoreEl">0</span> 題 <span id="tfComboEl" style="color:var(--gold); font-size:0.75em;"></span></div>
+        <div class="vocab-score-wrap">🏆 <span id="tfScoreEl">0</span> 分 <span id="tfComboEl" style="color:var(--gold); font-size:0.75em;"></span></div>
       </div>
       <div class="vocab-card" id="tfCard">
         <div class="vocab-main-en" id="tfWordEn">WORD BLITZ</div>
         <div class="vocab-main-zh" id="tfWordZh">108 課綱 2,000 單字是非戰</div>
-        <div class="vocab-feedback-line" id="tfFeedback">✓ 拍 1 下 ＝ 對 ✅  ｜  ✕ 連拍 2 下 ＝ 錯 ❌</div>
+        <div class="vocab-feedback-line" id="tfFeedback">✓ 拍 1 下 ＝ 對 ✅  ｜  ✕ 連拍 2 下 ＝ 錯 ❌（答對+1、答錯-1）</div>
         <div class="vocab-review-box" id="tfReviewBox" style="display:none;"></div>
       </div>
       <div class="vocab-prog-track"><div class="vocab-prog-fill" id="tfProgFill"></div></div>
     </div>
 
-    <!-- 視圖 8：🎰 108 課綱英文單字雷達四選一 (Word Radar 4-Choice) -->
+    <!-- 視圖 8：🎰 108 課綱英文單字 / 自訂題庫雷達四選一 (Word Radar 4-Choice) -->
     <div id="boxVocabRadar" class="vocab-stage">
       <div class="vocab-ctrl-bar">
+        <button class="vocab-pill" id="btnRadarSource" onclick="openCustomVocabDrawer()">📚 題庫: 108課綱2000字</button>
         <button class="vocab-pill" id="btnRadarTime" onclick="cycleVocabTime(8)">⏱️ 限時: 60s</button>
         <button class="vocab-pill" id="btnRadarDir" onclick="cycleRadarDir()">🔤 題型: 英 ➔ 中</button>
         <button class="vocab-pill" id="btnRadarDiff" onclick="cycleVocabDiff()">📈 難度: 🔥 漸進 Lv1→3</button>
@@ -804,7 +806,7 @@
       <div class="vocab-hud">
         <div class="vocab-timer" id="radarTimerEl">60.0s</div>
         <div class="vocab-level-tag" id="radarLevelBadge">📚 載入字庫中...</div>
-        <div class="vocab-score-wrap">✅ <span id="radarScoreEl">0</span> 題 <span id="radarComboEl" style="color:var(--gold); font-size:0.75em;"></span></div>
+        <div class="vocab-score-wrap">🏆 <span id="radarScoreEl">0</span> 分 <span id="radarComboEl" style="color:var(--gold); font-size:0.75em;"></span></div>
       </div>
       <div class="vocab-card" id="radarCard" style="min-height:clamp(110px, 18vh, 165px); padding:16px 24px;">
         <div class="vocab-main-en" id="radarPrompt" style="font-size:clamp(1.9rem, 5.5vw, 3.8rem);">WORD RADAR</div>
@@ -957,6 +959,47 @@
       <div id="modePickerList" style="display:flex; flex-direction:column; gap:10px;"></div>
       <div style="font-size:0.78rem; color:var(--muted); text-align:center; margin-top:auto; padding-top:8px;">
         💡 實體大按鈕長按 1.8 秒亦可依序循環切換模式
+      </div>
+    </div>
+  </div>
+
+  <!-- 浮動抽屜 5：老師自訂題庫外掛 (支援各學科與 Excel 複製兩欄直接貼上) -->
+  <div class="drawer-overlay" id="customVocabDrawer" onclick="closeAllDrawers(event)">
+    <div class="drawer-content" onclick="event.stopPropagation()" style="max-width:440px;">
+      <div class="drawer-header">
+        <div class="drawer-title">✏️ 老師自訂題庫 (全學科萬用)</div>
+        <button class="pill-btn" onclick="closeAllDrawers()">✕ 關閉</button>
+      </div>
+      <div class="box-info" style="font-size:0.8rem;">
+        支援<strong>任何科目</strong>（英文段考、理化元素、國文成語、歷史地理）！<br>
+        每行一題，支援 <strong>Excel 兩欄直接複製貼上</strong>，或用 <code>|</code>、<code>,</code>、<code>=</code> 分隔（至少 4 題，儲存後自動同步至教室大螢幕）。
+      </div>
+      <div class="form-group">
+        <span class="form-label">📌 一鍵載入跨科示範範本</span>
+        <div style="display:flex; flex-wrap:wrap; gap:6px;">
+          <button class="pill-btn" style="padding:5px 10px; font-size:0.78rem;" onclick="loadCustomPreset('chem')">⚗️ 理化元素表</button>
+          <button class="pill-btn" style="padding:5px 10px; font-size:0.78rem;" onclick="loadCustomPreset('idiom')">📖 國文易錯成語</button>
+          <button class="pill-btn" style="padding:5px 10px; font-size:0.78rem;" onclick="loadCustomPreset('geo')">🌍 世界地理首都</button>
+        </div>
+      </div>
+      <div class="form-group">
+        <span class="form-label">題庫名稱</span>
+        <input type="text" class="form-input" id="customVocabTitleInput" maxlength="24" placeholder="例如：八上理化元素 / 七下第一課單字">
+      </div>
+      <div class="form-group">
+        <div style="display:flex; justify-content:space-between; align-items:center;">
+          <span class="form-label">題目與答案（一行一組）</span>
+          <span id="customVocabCountHint" style="font-size:0.78rem; font-weight:800; color:var(--cyan);">已辨識 0 題</span>
+        </div>
+        <textarea class="form-input" id="customVocabTextarea" rows="8" oninput="previewCustomVocabCount()" placeholder="Na | 鈉&#10;H2O | 水&#10;李白 | 詩仙&#10;臺灣最高峰 | 玉山" style="resize:vertical; font-family:monospace; line-height:1.5;"></textarea>
+      </div>
+      <div style="display:flex; flex-direction:column; gap:8px; margin-top:4px;">
+        <button class="pill-btn" style="justify-content:center; background:linear-gradient(135deg,#00ff87,#00f2fe); color:#000; font-weight:900; padding:10px;" onclick="applyCustomVocab()">
+          ✅ 套用自訂題庫（並同步所有螢幕）
+        </button>
+        <button class="pill-btn" style="justify-content:center; border-color:var(--gold); color:var(--gold); padding:9px;" onclick="switchBackToBuiltinVocab()">
+          📘 切回內建 108 課綱國中英文 2,000 字
+        </button>
       </div>
     </div>
   </div>
@@ -1821,6 +1864,9 @@
           vocabHandleAction(data.seed);
         }
       }
+      else if (data.type === 'CUSTOM_VOCAB_SYNC') {
+        fetchCustomVocabFromESP(true);
+      }
       else if (data.type === 'WAIT_RESET') {
         bottomHint.className = 'bottom-hint wait-reset';
         bottomHint.innerHTML = '<span>🔄 拍擊按鈕 歸零準備</span>';
@@ -1855,6 +1901,8 @@
       if (unlockModal) unlockModal.classList.remove('open');
       const modeDrawer = document.getElementById('modeDrawer');
       if (modeDrawer) modeDrawer.classList.remove('open');
+      const customDrawer = document.getElementById('customVocabDrawer');
+      if (customDrawer) customDrawer.classList.remove('open');
     }
 
     function copyTextQuick(txt) {
@@ -2226,7 +2274,7 @@
           html += `
             <div class="record-item">
               <span style="font-weight:900; color:var(--gold); width:28px;">${medal}</span>
-              <span style="font-family:'Orbitron'; font-weight:900; color:var(--green);">${r.score} 題</span>
+              <span style="font-family:'Orbitron'; font-weight:900; color:var(--green);">${r.score} 分</span>
               <span style="font-size:0.8rem; color:var(--cyan);">${r.meta || ''}</span>
               <span style="font-size:0.75rem; color:var(--muted);">${r.timeStr}</span>
             </div>`;
@@ -4480,6 +4528,26 @@
     let vocabLoading = false;
     let vocabPool = { 1: [], 2: [], 3: [], all: [] };
 
+    // ✏️ 老師自訂題庫狀態（支援 localStorage 記憶 + ESP8266 跨螢幕即時同步）
+    const CUSTOM_PRESETS = {
+      chem: {
+        title: '理化常見元素與化學式',
+        text: 'Na | 鈉\nK | 鉀\nCa | 鈣\nMg | 鎂\nFe | 鐵\nCu | 銅\nAg | 銀\nAu | 金\nHg | 汞 (水銀)\nPb | 鉛\nCl | 氯\nO2 | 氧氣\nCO2 | 二氧化碳\nH2O | 水\nH2SO4 | 硫酸\nNaOH | 氫氧化鈉'
+      },
+      idiom: {
+        title: '國中會考易錯成語',
+        text: '按部就班 | 依循步驟\n一籌莫展 | 毫無辦法\n迫不及待 | 急迫等待\n川流不息 | 連續不斷\n再接再厲 | 繼續努力\n變本加厲 | 更加嚴重\n墨守成規 | 固守舊法\n破釜沉舟 | 下定決心\n名列前茅 | 成績優異\n畫龍點睛 | 點出精髓\n走投無路 | 陷入絕境\n水落石出 | 真相大白\n挺而走險 | 冒險行事\n實事求是 | 講求真實'
+      },
+      geo: {
+        title: '世界各國首都快問快答',
+        text: '日本 | 東京\n韓國 | 首爾\n英國 | 倫敦\n法國 | 巴黎\n德國 | 柏林\n義大利 | 羅馬\n美國 | 華盛頓\n加拿大 | 渥太華\n澳洲 | 坎培拉\n紐西蘭 | 威靈頓\n泰國 | 曼谷\n越南 | 河內\n埃及 | 開羅\n巴西 | 巴西利亞'
+      }
+    };
+    let vocabSourceMode = 'BUILTIN'; // BUILTIN | CUSTOM
+    let customVocabTitle = '自訂題庫';
+    let customVocabList = [];
+    let customVocabSyncedOnce = false;
+
     const VOCAB_TIME_OPTIONS = [30, 45, 60, 0]; // 0 = 無限生存 (答到錯為止)
     const vocabTimeConfig = { 7: 45, 8: 60 };
     const VOCAB_DIFF_OPTIONS = ['AUTO', '1', '2', '3'];
@@ -4494,10 +4562,12 @@
     let vocabLocked = false;
     let vocabOverTime = 0;
     let vocabStartTime = 0;
-    let vocabScore = 0;
+    let vocabScore = 0;        // 淨得分（答對 +1、答錯倒扣 -1，保底 0 分，徹底防刷分！）
+    let vocabCorrectCount = 0; // 實際答對題數（用於正確率與漸進難度）
     let vocabAttempts = 0;
     let vocabCombo = 0;
     let vocabMaxCombo = 0;
+    let vocabWrongStreak = 0;  // 連續答錯計數（連錯 >= 2 啟動防亂拍冷卻！）
     let vocabMistakes = [];
     let vocabUsedSet = new Set();
     let vocabRng = Math.random;
@@ -4593,6 +4663,8 @@
 
     function speakEnglishWord(word) {
       if (!soundEnabled || !vocabSpeechOn || !word) return;
+      // 聰明偵測：僅朗讀純英文單字（自訂國文／理化中文題目不用英文腔亂唸！）
+      if (!/^[A-Za-z][A-Za-z0-9\s\-']*$/.test(String(word).trim())) return;
       try {
         if (window.speechSynthesis) {
           window.speechSynthesis.cancel();
@@ -4602,6 +4674,155 @@
           window.speechSynthesis.speak(u);
         }
       } catch (e) {}
+    }
+
+    function parseCustomQuizLines(rawText) {
+      const out = [];
+      const seen = new Set();
+      const lines = String(rawText || '').split(/\r?\n/);
+      for (let i = 0; i < lines.length; i++) {
+        const line = lines[i].trim();
+        if (!line) continue;
+        let parts = null;
+        if (line.indexOf('\t') >= 0) parts = line.split('\t');
+        else if (line.indexOf('|') >= 0) parts = line.split('|');
+        else if (line.indexOf('=') >= 0) parts = line.split('=');
+        else if (line.indexOf(',') >= 0) parts = line.split(',');
+        else if (line.indexOf('，') >= 0) parts = line.split('，');
+        else if (line.indexOf('：') >= 0) parts = line.split('：');
+        else if (line.indexOf(':') >= 0) parts = line.split(':');
+        if (!parts || parts.length < 2) continue;
+        const w = parts[0].trim();
+        const zh = parts.slice(1).join(' ').trim();
+        if (!w || !zh) continue;
+        const k = w.toLowerCase();
+        if (seen.has(k)) continue;
+        seen.add(k);
+        out.push({ lv: 1, w: w, zh: zh });
+      }
+      return out;
+    }
+
+    function previewCustomVocabCount() {
+      const ta = document.getElementById('customVocabTextarea');
+      const hint = document.getElementById('customVocabCountHint');
+      if (!ta || !hint) return;
+      const list = parseCustomQuizLines(ta.value);
+      hint.innerText = `已辨識 ${list.length} 題` + (list.length < 4 ? ' (至少需 4 題)' : ' ✅');
+      hint.style.color = list.length >= 4 ? 'var(--green)' : 'var(--gold)';
+    }
+
+    function loadCustomPreset(key) {
+      const p = CUSTOM_PRESETS[key];
+      if (!p) return;
+      const ti = document.getElementById('customVocabTitleInput');
+      const ta = document.getElementById('customVocabTextarea');
+      if (ti) ti.value = p.title;
+      if (ta) ta.value = p.text;
+      previewCustomVocabCount();
+      playTone(980, 'sine', 0.05, 0.25);
+    }
+
+    function openCustomVocabDrawer() {
+      if (!isHostUnlocked) {
+        showToast('🔒 觀賽模式保護中，請先解鎖主控權限！');
+        openUnlockModal();
+        return;
+      }
+      if (vocabState === 'PLAYING') {
+        showToast('⏳ 本局進行中，結束後即可切換題庫！');
+        return;
+      }
+      closeAllDrawers();
+      const ti = document.getElementById('customVocabTitleInput');
+      const ta = document.getElementById('customVocabTextarea');
+      let savedTitle = customVocabTitle || '';
+      let savedRaw = '';
+      try {
+        savedTitle = localStorage.getItem('arenapod_custom_title') || savedTitle;
+        savedRaw = localStorage.getItem('arenapod_custom_raw') || '';
+      } catch(e) {}
+      if (!savedRaw && customVocabList.length > 0) {
+        savedRaw = customVocabList.map(x => `${x.w} | ${x.zh}`).join('\n');
+      }
+      if (ti) ti.value = savedTitle;
+      if (ta) ta.value = savedRaw;
+      previewCustomVocabCount();
+      const d = document.getElementById('customVocabDrawer');
+      if (d) d.classList.add('open');
+    }
+
+    function applyCustomVocab() {
+      const ti = document.getElementById('customVocabTitleInput');
+      const ta = document.getElementById('customVocabTextarea');
+      const title = (ti && ti.value.trim()) ? ti.value.trim() : '老師自訂題庫';
+      const raw = ta ? ta.value : '';
+      const parsed = parseCustomQuizLines(raw);
+      if (parsed.length < 4) {
+        showToast('❌ 至少需要 4 組有效題目（格式：題目 | 答案 或 Excel 貼上）！');
+        return;
+      }
+      customVocabTitle = title;
+      customVocabList = parsed;
+      vocabSourceMode = 'CUSTOM';
+      const compact = parsed.map(x => `${x.w}|${x.zh}`).join('\n');
+      try {
+        localStorage.setItem('arenapod_custom_title', title);
+        localStorage.setItem('arenapod_custom_raw', raw);
+      } catch(e) {}
+
+      // 同步上傳給 ESP8266 並廣播給所有連線的大螢幕與平板！
+      const body = new URLSearchParams();
+      body.append('active', '1');
+      body.append('title', title);
+      body.append('data', compact.slice(0, 4090));
+      fetch('/api/vocab/custom', { method: 'POST', body: body }).catch(() => {});
+
+      closeAllDrawers();
+      if (currentGameMode === 7 || currentGameMode === 8) initVocabMode(currentGameMode);
+      playTone(1318, 'triangle', 0.1, 0.35);
+      showToast(`✅ 已套用自訂題庫「${title}」(${parsed.length} 題) 並同步全螢幕！`);
+    }
+
+    function switchBackToBuiltinVocab() {
+      vocabSourceMode = 'BUILTIN';
+      const body = new URLSearchParams();
+      body.append('active', '0');
+      fetch('/api/vocab/custom', { method: 'POST', body: body }).catch(() => {});
+      closeAllDrawers();
+      if (currentGameMode === 7 || currentGameMode === 8) initVocabMode(currentGameMode);
+      playTone(880, 'sine', 0.08, 0.3);
+      showToast('📘 已切回內建 108 課綱 2,000 國中英文單字！');
+    }
+
+    function fetchCustomVocabFromESP(fromBroadcast) {
+      fetch('/api/vocab/custom')
+        .then(r => r.text())
+        .then(txt => {
+          const lines = txt.split(/\r?\n/);
+          if (lines.length === 0) return;
+          const head = lines[0].split('|');
+          const active = (head[0] === '1');
+          const title = (head.slice(1).join('|') || '').trim() || '老師自訂題庫';
+          const bodyText = lines.slice(1).join('\n');
+          const parsed = parseCustomQuizLines(bodyText);
+          if (active && parsed.length >= 4) {
+            customVocabTitle = title;
+            customVocabList = parsed;
+            vocabSourceMode = 'CUSTOM';
+            if (fromBroadcast) showToast(`📡 已同步老師自訂題庫：${title} (${parsed.length} 題)`);
+          } else {
+            vocabSourceMode = 'BUILTIN';
+            if (fromBroadcast) showToast('📘 已同步切回 108 課綱 2,000 英文單字！');
+          }
+          customVocabSyncedOnce = true;
+          if ((currentGameMode === 7 || currentGameMode === 8) && vocabState !== 'PLAYING') {
+            initVocabMode(currentGameMode);
+          } else {
+            updateVocabControlLabels();
+          }
+        })
+        .catch(() => {});
     }
 
     function stopVocabLoops() {
@@ -4629,32 +4850,38 @@
     }
 
     function getCurrentAdaptiveLevel() {
+      if (vocabSourceMode === 'CUSTOM' && customVocabList.length >= 4) return 1;
       if (vocabDiffMode === '1') return 1;
       if (vocabDiffMode === '2') return 2;
       if (vocabDiffMode === '3') return 3;
-      // 🔥 自動由簡入難漸進難度
-      if (vocabScore < 4) return 1;
-      if (vocabScore < 10) return (vocabRng() < 0.35) ? 1 : 2;
-      if (vocabScore < 17) return (vocabRng() < 0.45) ? 2 : 3;
+      // 🔥 自動由簡入難漸進難度（依實際答對題數平滑升級）
+      if (vocabCorrectCount < 4) return 1;
+      if (vocabCorrectCount < 10) return (vocabRng() < 0.35) ? 1 : 2;
+      if (vocabCorrectCount < 17) return (vocabRng() < 0.45) ? 2 : 3;
       return (vocabRng() < 0.2) ? 2 : 3;
     }
 
     function getLevelBadgeText(lv) {
+      if (vocabSourceMode === 'CUSTOM' && customVocabList.length >= 4) {
+        return `✏️ ${customVocabTitle} (${customVocabList.length}題)`;
+      }
       if (lv === 1) return '★ Lv.1 基礎字';
       if (lv === 2) return '★★ Lv.2 核心字';
       return '★★★ Lv.3 會考2000字';
     }
 
     function getVocabRank(score) {
-      if (score >= 25) return '英語戰神 (GODLIKE!)';
-      if (score >= 18) return '會考滿分王 (MASTER)';
-      if (score >= 12) return '單字達人 (PRO)';
+      if (score >= 25) return '知識戰神 (GODLIKE!)';
+      if (score >= 18) return '滿分學霸 (MASTER)';
+      if (score >= 12) return '搶答達人 (PRO)';
       if (score >= 6)  return '穩定累積 (GOOD)';
       return '暖身新手 (ROOKIE)';
     }
 
     function pickVocabWord(targetLv) {
-      let pool = vocabPool[targetLv];
+      let pool = (vocabSourceMode === 'CUSTOM' && customVocabList.length >= 4)
+        ? customVocabList
+        : vocabPool[targetLv];
       if (!pool || pool.length === 0) pool = vocabPool.all;
       if (!pool || pool.length === 0) return VOCAB_FALLBACK[0];
       for (let tries = 0; tries < 25; tries++) {
@@ -4672,8 +4899,9 @@
     }
 
     function pickDistractorWords(correctItem, count, targetLv) {
-      let pool = vocabPool[targetLv];
-      if (!pool || pool.length < count + 2) pool = vocabPool.all;
+      const isCustom = (vocabSourceMode === 'CUSTOM' && customVocabList.length >= 4);
+      let pool = isCustom ? customVocabList : vocabPool[targetLv];
+      if (!pool || pool.length < count + 1) pool = isCustom ? customVocabList : vocabPool.all;
       const picked = [];
       const usedW = new Set([correctItem.w]);
       const usedZh = new Set([correctItem.zh]);
@@ -4688,18 +4916,27 @@
         }
       }
       // 若同難度不夠，從全庫補齊
-      while (picked.length < count && vocabPool.all.length > picked.length + 1) {
-        const cand = vocabPool.all[Math.floor(vocabRng() * vocabPool.all.length)];
-        if (!usedW.has(cand.w) && !usedZh.has(cand.zh)) {
+      const fallbackPool = isCustom ? customVocabList : vocabPool.all;
+      let fbGuard = 0;
+      while (picked.length < count && fbGuard < 60) {
+        fbGuard++;
+        const cand = fallbackPool[Math.floor(vocabRng() * fallbackPool.length)];
+        if (cand && !usedW.has(cand.w)) {
           usedW.add(cand.w);
-          usedZh.add(cand.zh);
           picked.push(cand);
-        } else break;
+        }
       }
       return picked;
     }
 
     function updateVocabControlLabels() {
+      const isCustom = (vocabSourceMode === 'CUSTOM' && customVocabList.length >= 4);
+      const srcLbl = isCustom ? `📚 題庫: ✏️ ${customVocabTitle} (${customVocabList.length}題)` : '📚 題庫: 108課綱2000字';
+      const bTfSrc = document.getElementById('btnTfSource');
+      const bRdSrc = document.getElementById('btnRadarSource');
+      if (bTfSrc) { bTfSrc.innerText = srcLbl; bTfSrc.classList.toggle('endless-on', isCustom); }
+      if (bRdSrc) { bRdSrc.innerText = srcLbl; bRdSrc.classList.toggle('endless-on', isCustom); }
+
       const t7 = vocabTimeConfig[7];
       const t8 = vocabTimeConfig[8];
       const bTfTime = document.getElementById('btnTfTime');
@@ -4715,11 +4952,16 @@
       const dLbl = '📈 難度: ' + getVocabDiffLabel(vocabDiffMode);
       const bTfDiff = document.getElementById('btnTfDiff');
       const bRdDiff = document.getElementById('btnRadarDiff');
-      if (bTfDiff) bTfDiff.innerText = dLbl;
-      if (bRdDiff) bRdDiff.innerText = dLbl;
+      if (bTfDiff) { bTfDiff.innerText = dLbl; bTfDiff.style.display = isCustom ? 'none' : ''; }
+      if (bRdDiff) { bRdDiff.innerText = dLbl; bRdDiff.style.display = isCustom ? 'none' : ''; }
 
       const bDir = document.getElementById('btnRadarDir');
-      if (bDir) bDir.innerText = '🔤 題型: ' + getRadarDirLabel(radarDirMode);
+      if (bDir) {
+        const dirText = isCustom
+          ? (radarDirMode === 'EN2ZH' ? '題 ➔ 答' : radarDirMode === 'ZH2EN' ? '答 ➔ 題' : '🔀 雙向隨機')
+          : getRadarDirLabel(radarDirMode);
+        bDir.innerText = '🔤 題型: ' + dirText;
+      }
 
       const sLbl = vocabSpeechOn ? '🔊 英文發音: 開' : '🔇 英文發音: 關';
       const bTfSp = document.getElementById('btnTfSpeech');
@@ -4727,7 +4969,9 @@
       if (bTfSp) bTfSp.innerText = sLbl;
       if (bRdSp) bRdSp.innerText = sLbl;
 
-      const countTxt = vocabLoaded ? `📚 108課綱 ${vocabPool.all.length} 字就緒` : '📚 載入 2,000 字庫中...';
+      const countTxt = isCustom
+        ? `✏️ 自訂：${customVocabTitle} (${customVocabList.length} 題)`
+        : (vocabLoaded ? `📚 108課綱 ${vocabPool.all.length} 字就緒` : '📚 載入 2,000 字庫中...');
       if (vocabState === 'READY') {
         const tfLv = document.getElementById('tfLevelBadge');
         const rdLv = document.getElementById('radarLevelBadge');
@@ -4794,18 +5038,23 @@
       stopVocabLoops();
       vocabState = 'READY';
       vocabScore = 0;
+      vocabCorrectCount = 0;
       vocabAttempts = 0;
       vocabCombo = 0;
       vocabMaxCombo = 0;
+      vocabWrongStreak = 0;
       vocabMistakes = [];
       vocabUsedSet.clear();
+
+      const isCustom = (vocabSourceMode === 'CUSTOM' && customVocabList.length >= 4);
+      const subTitle = isCustom ? `✏️ ${customVocabTitle} (${customVocabList.length} 題)` : '108 課綱 2,000 字競技場';
 
       if (mode === 7) {
         const card = document.getElementById('tfCard');
         if (card) card.className = 'vocab-card';
-        document.getElementById('tfWordEn').innerText = 'WORD BLITZ';
-        document.getElementById('tfWordZh').innerText = '108 課綱 2,000 字是非戰';
-        document.getElementById('tfFeedback').innerText = '✓ 拍 1 下 ＝ 對 ✅  ｜  ✕ 連拍 2 下 ＝ 錯 ❌';
+        document.getElementById('tfWordEn').innerText = isCustom ? customVocabTitle : 'WORD BLITZ';
+        document.getElementById('tfWordZh').innerText = isCustom ? `是非閃電戰 (${customVocabList.length} 題)` : '108 課綱 2,000 字是非戰';
+        document.getElementById('tfFeedback').innerText = '✓ 拍 1 下 ＝ 對 ✅ ｜ ✕ 連拍 2 下 ＝ 錯 ❌（答對+1、答錯-1防亂按）';
         document.getElementById('tfFeedback').style.color = 'var(--cyan)';
         document.getElementById('tfReviewBox').style.display = 'none';
         document.getElementById('tfScoreEl').innerText = '0';
@@ -4814,8 +5063,8 @@
       } else if (mode === 8) {
         const card = document.getElementById('radarCard');
         if (card) card.className = 'vocab-card';
-        document.getElementById('radarPrompt').innerText = 'WORD RADAR';
-        document.getElementById('radarFeedback').innerText = '霓虹光框掃到正確答案瞬間，猛拍實體大按鈕！';
+        document.getElementById('radarPrompt').innerText = isCustom ? customVocabTitle : 'WORD RADAR';
+        document.getElementById('radarFeedback').innerText = `${subTitle} · 預讀後掃到正解拍下（答對+1、答錯-1）`;
         document.getElementById('radarFeedback').style.color = 'var(--cyan)';
         document.getElementById('radarReviewBox').style.display = 'none';
         document.getElementById('radarScoreEl').innerText = '0';
@@ -4831,6 +5080,7 @@
       }
       updateVocabControlLabels();
       ensureVocabLoaded(() => updateVocabControlLabels());
+      if (!customVocabSyncedOnce) fetchCustomVocabFromESP(false);
     }
 
     function startVocabRound(seed) {
@@ -4840,9 +5090,11 @@
       vocabLocked = false;
       vocabStartTime = performance.now();
       vocabScore = 0;
+      vocabCorrectCount = 0;
       vocabAttempts = 0;
       vocabCombo = 0;
       vocabMaxCombo = 0;
+      vocabWrongStreak = 0;
       vocabMistakes = [];
       vocabUsedSet.clear();
       tfMatchBag = [];
@@ -4958,38 +5210,50 @@
       const isCorrect = (!isTimeout && (userSaysMatch === tfIsMatch));
 
       if (isCorrect) {
+        vocabCorrectCount++;
         vocabScore++;
         vocabCombo++;
+        vocabWrongStreak = 0;
         if (vocabCombo > vocabMaxCombo) vocabMaxCombo = vocabCombo;
         updateVocabScoreUI();
         if (card) card.className = 'vocab-card flash-ok';
         fb.innerText = tfIsMatch
-          ? '✅ 拍 1 下命中！+1 題'
-          : `✅ 連拍 2 下識破陷阱！(正解：${tfCurWord.zh}) +1 題`;
+          ? '✅ 拍 1 下命中！+1 分'
+          : `✅ 連拍 2 下識破陷阱！(正解：${tfCurWord.zh}) +1 分`;
         fb.style.color = 'var(--green)';
         playTone(900 + Math.min(vocabCombo * 55, 700), 'triangle', 0.09, 0.35);
         vocabNextTimer = setTimeout(nextTfQuestion, tfIsMatch ? 280 : 420);
       } else {
-        // 答錯：不加分 + 斷 Combo + 不扣秒（若為無限生存則結束！）
+        // 🛡️ 防刷分機制：限時模式答錯倒扣 -1 分（保底 0 分不負分）＋ 斷 Combo ＋ 連錯 >= 2 冷卻防亂按！
         vocabCombo = 0;
+        vocabWrongStreak++;
+        let deducted = false;
+        if (!isEndless && vocabScore > 0) {
+          vocabScore--;
+          deducted = true;
+        }
         updateVocabScoreUI();
         recordVocabMistake(tfCurWord);
         if (card) card.className = 'vocab-card flash-bad';
+        const penTag = (!isEndless && deducted) ? ' (-1分)' : '';
         if (isTimeout) {
-          fb.innerText = `⏰ 思考逾時！正解：${tfCurWord.w} = ${tfCurWord.zh}`;
+          fb.innerText = `⏰ 思考逾時${penTag}！正解：${tfCurWord.w} = ${tfCurWord.zh}`;
+        } else if (!isEndless && vocabWrongStreak >= 2) {
+          fb.innerText = `🚫 連續答錯！看清楚再拍${penTag}｜正解：${tfCurWord.w} = ${tfCurWord.zh}`;
         } else {
           fb.innerText = userSaysMatch
-            ? `❌ 選錯了（這是陷阱）！正解：${tfCurWord.w} = ${tfCurWord.zh}`
-            : `❌ 選錯了（其實是對的）！${tfCurWord.w} = ${tfCurWord.zh}`;
+            ? `❌ 選錯了（這是陷阱）${penTag}！正解：${tfCurWord.w} = ${tfCurWord.zh}`
+            : `❌ 選錯了（其實是對的）${penTag}！${tfCurWord.w} = ${tfCurWord.zh}`;
         }
         fb.style.color = '#fca5a5';
         playTone(210, 'sawtooth', 0.2, 0.45);
         document.body.classList.add('screen-shake');
         setTimeout(() => document.body.classList.remove('screen-shake'), 260);
+        const waitMs = isEndless ? 900 : (vocabWrongStreak >= 2 ? 1400 : 820);
         vocabNextTimer = setTimeout(() => {
           if (isEndless) finishVocabRound(true);
           else nextTfQuestion();
-        }, isEndless ? 900 : 780);
+        }, waitMs);
       }
     }
 
@@ -5091,30 +5355,42 @@
       }
 
       if (isCorrect) {
+        vocabCorrectCount++;
         vocabScore++;
         vocabCombo++;
+        vocabWrongStreak = 0;
         if (vocabCombo > vocabMaxCombo) vocabMaxCombo = vocabCombo;
         updateVocabScoreUI();
         if (card) card.className = 'vocab-card flash-ok';
-        fb.innerText = `✅ 答對！${radarCurWord.w} = ${radarCurWord.zh} (+1 題)`;
+        fb.innerText = `✅ 答對！${radarCurWord.w} = ${radarCurWord.zh} (+1 分)`;
         fb.style.color = 'var(--green)';
         playTone(900 + Math.min(vocabCombo * 55, 700), 'triangle', 0.09, 0.35);
         vocabNextTimer = setTimeout(nextRadarQuestion, 340);
       } else {
-        // 答錯：不加分 + 斷 Combo + 不扣秒（若為無限生存則結束！）
+        // 🛡️ 防刷分機制：限時模式答錯倒扣 -1 分（保底 0 分不負分）＋ 斷 Combo ＋ 連錯 >= 2 防亂按冷卻！
         vocabCombo = 0;
+        vocabWrongStreak++;
+        let deducted = false;
+        if (!isEndless && vocabScore > 0) {
+          vocabScore--;
+          deducted = true;
+        }
         updateVocabScoreUI();
         recordVocabMistake(radarCurWord);
         if (card) card.className = 'vocab-card flash-bad';
-        fb.innerText = `❌ 正解：${radarCurWord.w} = ${radarCurWord.zh}`;
+        const penTag = (!isEndless && deducted) ? ' (-1分)' : '';
+        fb.innerText = (!isEndless && vocabWrongStreak >= 2)
+          ? `🚫 連續答錯！看清楚再拍${penTag}｜正解：${radarCurWord.w} = ${radarCurWord.zh}`
+          : `❌ 答錯${penTag}｜正解：${radarCurWord.w} = ${radarCurWord.zh}`;
         fb.style.color = '#fca5a5';
         playTone(210, 'sawtooth', 0.2, 0.45);
         document.body.classList.add('screen-shake');
         setTimeout(() => document.body.classList.remove('screen-shake'), 260);
+        const waitMs = isEndless ? 950 : (vocabWrongStreak >= 2 ? 1400 : 850);
         vocabNextTimer = setTimeout(() => {
           if (isEndless) finishVocabRound(true);
           else nextRadarQuestion();
-        }, isEndless ? 950 : 820);
+        }, waitMs);
       }
     }
 
@@ -5123,11 +5399,11 @@
       vocabState = 'OVER';
       vocabOverTime = performance.now();
 
-      const acc = vocabAttempts > 0 ? Math.round((vocabScore / vocabAttempts) * 100) : 0;
+      const acc = vocabAttempts > 0 ? Math.round((vocabCorrectCount / vocabAttempts) * 100) : 0;
       const rank = getVocabRank(vocabScore);
       const timeSec = vocabTimeConfig[currentGameMode];
       const modeLabel = (timeSec === 0) ? '♾️生存' : `${timeSec}s`;
-      const metaStr = `${modeLabel} · ${acc}% · 🔥x${vocabMaxCombo}`;
+      const metaStr = `${modeLabel} · 對${vocabCorrectCount}/${vocabAttempts} (${acc}%) · 🔥x${vocabMaxCombo}`;
 
       if (vocabScore > 0) {
         addRecord(currentGameMode, vocabScore, metaStr, rank);
@@ -5142,13 +5418,13 @@
 
       if (card) card.className = 'vocab-card flash-ok';
       if (titleEl) {
-        titleEl.innerText = endedByMistake ? `💀 生存止步：${vocabScore} 題` : `🏆 結算：答對 ${vocabScore} 題`;
+        titleEl.innerText = endedByMistake ? `💀 生存止步：連破 ${vocabCorrectCount} 題` : `🏆 結算：得分 ${vocabScore} 分`;
       }
       if (subEl) {
-        subEl.innerText = `${rank} · 正確率 ${acc}%`;
+        subEl.innerText = `${rank} · 答對 ${vocabCorrectCount}/${vocabAttempts} 題 (${acc}%)`;
       }
       if (fbEl) {
-        fbEl.innerText = `模式：${getVocabTimeLabel(timeSec)} ｜ 最高連擊 🔥x${vocabMaxCombo} ｜ 正確率 ${acc}%`;
+        fbEl.innerText = `模式：${getVocabTimeLabel(timeSec)} ｜ 答對 ${vocabCorrectCount}/${vocabAttempts} 題 (${acc}%) ｜ 最高連擊 🔥x${vocabMaxCombo}`;
         fbEl.style.color = 'var(--gold)';
       }
 
@@ -5169,7 +5445,7 @@
         triggerCelebrationFX('godlike');
         playTone(784, 'triangle', 0.22, 0.4);
       }
-      startResultCooldownHint(currentGameMode, `<span>🔄 答對 ${vocabScore} 題！拍擊按鈕 歸零準備</span>`);
+      startResultCooldownHint(currentGameMode, `<span>🔄 得分 ${vocabScore} 分！拍擊按鈕 歸零準備</span>`);
     }
 
     function vocabHandleAction(seed) {

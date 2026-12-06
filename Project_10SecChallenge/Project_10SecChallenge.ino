@@ -150,6 +150,11 @@ IPAddress lastMdnsStaIp(0, 0, 0, 0);
 String savedWifiSsid = "";
 String lastOtaError = "尚無紀錄";
 
+// 老師自訂題庫即時同步暫存區 (嚴格限額 4KB，確保不影響 ESP8266 記憶體與 OTA)
+String customVocabTitle = "";
+String customVocabPayload = "";
+bool useCustomVocab = false;
+
 void loadWifiFromEEPROM() {
   EEPROM.begin(sizeof(WifiStorage));
   WifiStorage cfg;
@@ -600,6 +605,39 @@ void handleVocabData() {
                 VOCAB_2000_GZ_LEN);
 }
 
+void handleGetCustomVocab() {
+  String out = String(useCustomVocab ? "1|" : "0|") + customVocabTitle + "\n" +
+               customVocabPayload;
+  server.sendHeader("Cache-Control", "no-cache");
+  server.sendHeader("Connection", "close");
+  server.send(200, "text/plain; charset=utf-8", out);
+}
+
+void handleSetCustomVocab() {
+  if (server.hasArg("active")) {
+    useCustomVocab = (server.arg("active") == "1");
+  }
+  if (server.hasArg("title")) {
+    String t = server.arg("title");
+    t.replace("\r", "");
+    t.replace("\n", "");
+    if (t.length() > 48)
+      t = t.substring(0, 48);
+    customVocabTitle = t;
+  }
+  if (server.hasArg("data")) {
+    String d = server.arg("data");
+    if (d.length() > 4096)
+      d = d.substring(0, 4096);
+    customVocabPayload = d;
+  }
+  broadcastSSE("{\"type\":\"CUSTOM_VOCAB_SYNC\"}");
+  server.send(200, "application/json", "{\"ok\":true}");
+  Serial.printf("[VOCAB-CUSTOM] 同步更新: active=%d, title=%s, bytes=%u\n",
+                useCustomVocab ? 1 : 0, customVocabTitle.c_str(),
+                (unsigned)customVocabPayload.length());
+}
+
 void handleSetMode() {
   if (server.hasArg("set")) {
     int m = server.arg("set").toInt();
@@ -814,6 +852,8 @@ void performCloudOTA(const String &url) {
   // 3. 釋放背景連線 RAM（停掉 WebServer/SSE/DNS/mDNS，但不切換 WiFi.mode 以免踢斷外部 STA！）
   // 💡 進入連線階段：按鈕燈「恆亮」，明確告知已連上 Wi-Fi、正在連線 GitHub
   setLeds(true);
+  customVocabPayload = "";
+  customVocabTitle = "";
   for (int i = 0; i < MAX_SSE_CLIENTS; i++) {
     if (sseClients[i])
       sseClients[i].stop();
@@ -1014,6 +1054,8 @@ void setup() {
   server.on("/", HTTP_GET, handleRoot);
   server.on("/events", HTTP_GET, handleSSE);
   server.on("/api/vocab", HTTP_GET, handleVocabData);
+  server.on("/api/vocab/custom", HTTP_GET, handleGetCustomVocab);
+  server.on("/api/vocab/custom", HTTP_POST, handleSetCustomVocab);
   server.on("/api/button", HTTP_POST, handleVirtualButton);
   server.on("/api/mode", HTTP_POST, handleSetMode);
   server.on("/api/mode", HTTP_GET, []() {
