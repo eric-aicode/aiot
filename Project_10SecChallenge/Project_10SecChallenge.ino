@@ -145,6 +145,11 @@ bool isBuzzerActive = false;
 unsigned long nextLedBlinkTime = 0;
 bool ledState = false;
 
+// 📢 尋機呼叫模式 (非阻塞聲光提示約 2.6 秒，拍擊按鈕立即靜音)
+bool findMeActive = false;
+unsigned long findMeStartMs = 0;
+int findMeLastStep = -1;
+
 // 伺服器與客戶端實例
 DNSServer dnsServer;
 ESP8266WebServer server(80);
@@ -531,8 +536,39 @@ void updateBuzzer() {
 
 void setLeds(bool on) { digitalWrite(PIN_LED_EXT, on ? HIGH : LOW); }
 
+void stopFindMeAlert() {
+  findMeActive = false;
+  findMeLastStep = -1;
+  noTone(PIN_BUZZER);
+  isBuzzerActive = false;
+}
+
+void updateFindMeAlert(unsigned long now) {
+  if (!findMeActive)
+    return;
+  unsigned long elapsed = now - findMeStartMs;
+  if (elapsed >= 2640) {
+    stopFindMeAlert();
+    return;
+  }
+  int step = (int)(elapsed / 120);
+  if (step != findMeLastStep) {
+    findMeLastStep = step;
+    if (step == 0 || step == 10)
+      playAsyncTone(1568, 95); // Sol6
+    else if (step == 2 || step == 12)
+      playAsyncTone(2093, 95); // Do7
+    else if (step == 4 || step == 14)
+      playAsyncTone(2637, 130); // Mi7
+  }
+}
+
 void updateLeds() {
   unsigned long now = millis();
+  if (findMeActive) {
+    setLeds(((now - findMeStartMs) / 80) % 2 == 0);
+    return;
+  }
   if (currentGameMode == MODE_JETPACK && btnPhysState == BTN_STATE_PRESSED) {
     setLeds(true);
     return;
@@ -1153,6 +1189,14 @@ void handleWifiAutoSelect() {
   server.send(200, "application/json", "{\"status\":\"SCANNING\"}");
 }
 
+void handleFindButton() {
+  findMeActive = true;
+  findMeStartMs = millis();
+  findMeLastStep = -1;
+  Serial.println("[FIND-ME] 📢 收到網頁呼叫按鈕，啟動非阻塞聲光尋機！");
+  server.send(200, "application/json", "{\"status\":\"PINGING\"}");
+}
+
 // --------------------------- 雲端 OTA 更新引擎 ---------------------------
 void playBlockingTone(unsigned int freq, unsigned long ms) {
   pinMode(PIN_BUZZER, OUTPUT);
@@ -1184,6 +1228,7 @@ void performCloudOTA(const String &url) {
   playBlockingTone(2000, 140);
 
   // 2. 關閉 Wi-Fi 省電休眠與任何進行中的自動探測，確保 HTTPS 高速穩定不斷流！
+  stopFindMeAlert();
   inetProbeClient.stop();
   wifiAutoState = WAUTO_IDLE;
   WiFi.setSleepMode(WIFI_NONE_SLEEP);
@@ -1499,6 +1544,7 @@ void setup() {
   server.on("/api/wifi/connect_saved", HTTP_POST, handleWifiConnectSaved);
   server.on("/api/wifi/forget", HTTP_POST, handleWifiForget);
   server.on("/api/wifi/auto", HTTP_POST, handleWifiAutoSelect);
+  server.on("/api/find", HTTP_POST, handleFindButton);
   server.on("/api/ota/cloud", HTTP_POST, handleCloudOTA);
 
   // 🛡️ iPadOS / iOS / Android / Windows 防跳走模式：
@@ -1578,6 +1624,7 @@ void loop() {
   updateLeds();
 
   unsigned long now = millis();
+  updateFindMeAlert(now);
 
   // 🌐 3 組記憶 Wi-Fi 非阻塞智慧選網狀態機（自動優先連「真能上外網」的記憶熱點，無外網則保底區網或 192.168.4.1）
   updateWifiAutoManager(now);
@@ -1695,7 +1742,12 @@ void loop() {
         btnReleaseStartTime = 0;
         longPressTriggered = false;
         otaPressTriggered = false;
-        handleActionTrigger(); // ⚡ 零延遲瞬發！
+        if (findMeActive) {
+          stopFindMeAlert();
+          Serial.println("[FIND-ME] 實體按鈕被拍下，已停止呼叫提示。");
+        } else {
+          handleActionTrigger(); // ⚡ 零延遲瞬發！
+        }
       }
     }
   } else { // btnPhysState == BTN_STATE_PRESSED

@@ -780,6 +780,7 @@
       <button class="pill-btn btn-wifi" id="btnWifi" onclick="openWifiDrawer()">
         🌐 網路與雲端
       </button>
+      <button class="pill-btn" id="btnFindPod" onclick="pingArenaPod()" title="呼叫實體按鈕閃燈響鈴（主控限定）">📢 呼叫</button>
       <button class="pill-btn" id="btnSound" onclick="toggleSound()">🔊 音效開</button>
       <button class="pill-btn" onclick="openRecordsDrawer()">🏆 英雄榜</button>
     </div>
@@ -2075,6 +2076,42 @@
         if (animFrameId) cancelAnimationFrame(animFrameId);
         switchUIMode(currentGameMode);
       }
+    }
+
+    let findPodTimer = null;
+    function pingArenaPod() {
+      if (!isHostUnlocked) {
+        showToast('🔒 觀賽模式已鎖定，請先解鎖主控權限才能呼叫按鈕！');
+        openUnlockModal();
+        return;
+      }
+      const btn = document.getElementById('btnFindPod');
+      if (btn) {
+        btn.innerHTML = '📢 呼叫中...';
+        btn.style.borderColor = 'var(--gold)';
+        btn.style.color = 'var(--gold)';
+      }
+      clearTimeout(findPodTimer);
+      findPodTimer = setTimeout(() => {
+        if (btn) {
+          btn.innerHTML = '📢 呼叫';
+          btn.style.borderColor = '';
+          btn.style.color = '';
+        }
+      }, 2700);
+      fetch('/api/find', { method: 'POST' })
+        .then(r => {
+          if (!r.ok) throw new Error('HTTP ' + r.status);
+          showToast('📢 已呼叫實體按鈕閃燈響鈴！（拍一下按鈕可立即靜音）');
+        })
+        .catch(() => {
+          showToast('⚠️ 呼叫失敗，請確認已連線至按鈕！');
+          if (btn) {
+            btn.innerHTML = '📢 呼叫';
+            btn.style.borderColor = '';
+            btn.style.color = '';
+          }
+        });
     }
 
     function openRecordsDrawer() {
