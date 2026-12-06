@@ -450,6 +450,31 @@ const char PAGE_HTML[] PROGMEM = R"rawliteral(
       background: rgba(255,255,255,0.04);
       border: 1px solid rgba(255,255,255,0.06);
     }
+    .mode-card {
+      width: 100%;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 10px;
+      padding: 12px 14px;
+      border-radius: 12px;
+      background: rgba(255,255,255,0.05);
+      border: 1px solid rgba(255,255,255,0.12);
+      color: var(--text);
+      text-align: left;
+      cursor: pointer;
+      transition: all 0.18s ease;
+    }
+    .mode-card:hover {
+      background: rgba(0, 242, 254, 0.14);
+      border-color: var(--cyan);
+      transform: translateX(-2px);
+    }
+    .mode-card.active {
+      background: linear-gradient(135deg, rgba(0,242,254,0.22) 0%, rgba(0,255,135,0.16) 100%);
+      border-color: var(--green);
+      box-shadow: 0 0 18px rgba(0,255,135,0.28);
+    }
 
     .hide-ui .floating-toolbar,
     .hide-ui .target-banner {
@@ -545,7 +570,7 @@ const char PAGE_HTML[] PROGMEM = R"rawliteral(
     <div id="boxJetpack" style="display:none; width:100%; max-width:min(1280px, 98vw); flex-direction:column; align-items:center; gap:8px;">
       <div style="width:100%; display:flex; justify-content:space-between; align-items:center; font-family:'Orbitron', monospace; font-size:clamp(0.95rem, 2.2vw, 1.5rem); font-weight:700; color:#94a3b8; padding:0 12px; letter-spacing:1px;">
         <span>🏆 HI <strong id="jetpackHighScore" style="color:#00f2fe;">00000</strong></span>
-        <span id="jetpackStatusBadge" style="color:#ffb703; font-size:0.85em;">HOLD = 🔥 噴射上升</span>
+        <span id="jetpackStatusBadge" style="color:#ffb703; font-size:0.85em;">拍擊按鈕 = 🔥 向上噴射</span>
         <span>距離 <strong id="jetpackCurrentScore" style="color:#00ff87; font-size:1.15em;">00000</strong></span>
       </div>
       <canvas id="jetpackCanvas" width="800" height="300" style="width:100%; max-height:64vh; height:auto; background:#070c18; border:2px solid #1e293b; border-radius:14px; box-shadow:0 12px 36px rgba(0,0,0,0.85); touch-action:none; display:block;"></canvas>
@@ -679,6 +704,20 @@ const char PAGE_HTML[] PROGMEM = R"rawliteral(
     </div>
   </div>
 
+  <!-- 浮動抽屜 4：七合一遊戲模式快選面板 -->
+  <div class="drawer-overlay" id="modeDrawer" onclick="closeAllDrawers(event)">
+    <div class="drawer-content" onclick="event.stopPropagation()" style="max-width:420px;">
+      <div class="drawer-header">
+        <div class="drawer-title">🎮 選擇競技遊戲模式 (7合1)</div>
+        <button class="pill-btn" onclick="closeAllDrawers()">✕ 關閉</button>
+      </div>
+      <div id="modePickerList" style="display:flex; flex-direction:column; gap:10px;"></div>
+      <div style="font-size:0.78rem; color:var(--muted); text-align:center; margin-top:auto; padding-top:8px;">
+        💡 實體大按鈕長按 1.8 秒亦可依序循環切換模式
+      </div>
+    </div>
+  </div>
+
   <div class="spectator-toast" id="spectatorToast"></div>
 
   <script>
@@ -687,13 +726,13 @@ const char PAGE_HTML[] PROGMEM = R"rawliteral(
     const STATE_RESULT = 2;
 
     const MODES = [
-      { id: 0, name: '⏱️ 十秒節拍停秒', hint: '🎯 目標時間 <strong>10.000 秒</strong>', lbKey: 'timer10s_lb', lbTitle: '🏆 今日停秒榜 (Top 5)' },
-      { id: 1, name: '⚡ 十秒手速狂拍', hint: '⚡ 倒數 <strong>10.0 秒</strong> 瘋狂狂拍！', lbKey: 'tapper10s_lb', lbTitle: '⚡ 今日手速榜 (Top 5)' },
-      { id: 2, name: '🤠 閃電神經對決', hint: '⚠️ 屏息等待信號... <strong>見綠光暴閃瞬間拔槍！</strong>', lbKey: 'lightning10s_lb', lbTitle: '🤠 閃電牛仔榜 (Top 5)' },
-      { id: 3, name: '🦖 經典單鍵小恐龍', hint: '🦖 拍擊實體按鈕 <strong>跳躍閃避障礙物！</strong>', lbKey: 'dino10s_lb', lbTitle: '🦖 恐龍跑酷榜 (Top 5)' },
-      { id: 4, name: '🏎️ 懸崖勒馬極限煞車', hint: '🏎️ 第 1 拍<strong>油門狂飆</strong>！第 2 拍<strong>死命極限踩煞車！</strong>', lbKey: 'cliff10s_lb', lbTitle: '🏎️ 懸崖車神榜 (Top 5)' },
-      { id: 5, name: '🏗️ 極限摩天疊疊樂', hint: '🏗️ 精準拍擊落下 <strong>層層堆出最高摩天樓！</strong>', lbKey: 'stacker10s_lb', lbTitle: '🏗️ 摩天大樓榜 (Top 5)' },
-      { id: 6, name: '🚀 噴射背包穿洞', hint: '🚀 <strong>按住按鈕點火上升 · 放開下墜</strong> 穿梭雷射洞穴！', lbKey: 'jetpack10s_lb', lbTitle: '🚀 噴射飛俠榜 (Top 5)' }
+      { id: 0, name: '⏱️ 十秒節拍停秒', desc: '第1拍起跑、第2拍精準停在 10.000 秒', hint: '🎯 目標時間 <strong>10.000 秒</strong>', lbKey: 'timer10s_lb', lbTitle: '🏆 今日停秒榜 (Top 5)' },
+      { id: 1, name: '⚡ 十秒手速狂拍', desc: '10 秒極限連拍，挑戰最高手速 CPS', hint: '⚡ 倒數 <strong>10.0 秒</strong> 瘋狂狂拍！', lbKey: 'tapper10s_lb', lbTitle: '⚡ 今日手速榜 (Top 5)' },
+      { id: 2, name: '🤠 閃電神經對決', desc: '等待綠光暴閃瞬間拔槍，比毫秒反應', hint: '⚠️ 屏息等待信號... <strong>見綠光暴閃瞬間拔槍！</strong>', lbKey: 'lightning10s_lb', lbTitle: '🤠 閃電牛仔榜 (Top 5)' },
+      { id: 3, name: '🦖 經典單鍵小恐龍', desc: '短按小跳、長按大跳，閃避仙人掌與翼龍', hint: '🦖 拍擊實體按鈕 <strong>跳躍閃避障礙物！</strong>', lbKey: 'dino10s_lb', lbTitle: '🦖 恐龍跑酷榜 (Top 5)' },
+      { id: 4, name: '🏎️ 懸崖勒馬極限煞車', desc: '第1拍衝刺、第2拍急煞，挑戰 0.0cm 封神', hint: '🏎️ 第 1 拍<strong>油門狂飆</strong>！第 2 拍<strong>死命極限踩煞車！</strong>', lbKey: 'cliff10s_lb', lbTitle: '🏎️ 懸崖車神榜 (Top 5)' },
+      { id: 5, name: '🏗️ 極限摩天疊疊樂', desc: '抓準時機拍擊對齊，完美連擊回寬蓋大樓', hint: '🏗️ 精準拍擊落下 <strong>層層堆出最高摩天樓！</strong>', lbKey: 'stacker10s_lb', lbTitle: '🏗️ 摩天大樓榜 (Top 5)' },
+      { id: 6, name: '🚀 噴射背包穿洞', desc: '拍一下往上噴射一小段，輕鬆滑翔穿過洞穴', hint: '🚀 <strong>拍擊按鈕向上噴射</strong> · 滑翔穿梭霓虹洞穴！', lbKey: 'jetpack10s_lb', lbTitle: '🚀 噴射飛俠榜 (Top 5)' }
     ];
     let currentGameMode = 0;
 
@@ -809,17 +848,45 @@ const char PAGE_HTML[] PROGMEM = R"rawliteral(
     window.addEventListener('resize', resizeCanvas);
     resizeCanvas();
 
-    // 輪流切換 7 種遊戲模式 (需主控權限)
+    // 開啟 7 模式一鍵快選面板 (需主控權限)
     function cycleGameMode() {
+      openModeDrawer();
+    }
+
+    function openModeDrawer() {
       if (!isHostUnlocked) {
         showToast('🔒 觀賽模式已鎖定模式切換，請先輸入密碼解鎖！');
         openUnlockModal();
         return;
       }
-      const nextMode = (currentGameMode + 1) % MODES.length;
-      fetch('/api/mode?set=' + nextMode, { method: 'POST' })
-        .then(() => switchUIMode(nextMode))
-        .catch(() => switchUIMode(nextMode));
+      closeAllDrawers();
+      const listEl = document.getElementById('modePickerList');
+      if (listEl) {
+        let html = '';
+        MODES.forEach(m => {
+          const isCur = (m.id === currentGameMode);
+          html += `
+            <button class="mode-card ${isCur ? 'active' : ''}" onclick="selectGameMode(${m.id})">
+              <div style="display:flex; flex-direction:column; gap:3px;">
+                <div style="font-size:1rem; font-weight:800;">${m.name}</div>
+                <div style="font-size:0.78rem; color:var(--muted);">${m.desc || ''}</div>
+              </div>
+              <span style="font-size:0.76rem; font-weight:800; white-space:nowrap; color:${isCur ? 'var(--green)' : 'var(--cyan)'};">
+                ${isCur ? '✅ 目前' : '切換 ➔'}
+              </span>
+            </button>`;
+        });
+        listEl.innerHTML = html;
+      }
+      const drawer = document.getElementById('modeDrawer');
+      if (drawer) drawer.classList.add('open');
+    }
+
+    function selectGameMode(targetMode) {
+      closeAllDrawers();
+      fetch('/api/mode?set=' + targetMode, { method: 'POST' })
+        .then(() => switchUIMode(targetMode))
+        .catch(() => switchUIMode(targetMode));
     }
 
     function switchUIMode(mode) {
@@ -896,7 +963,7 @@ const char PAGE_HTML[] PROGMEM = R"rawliteral(
       bottomHint.innerHTML = (mode === 3) ? '<span>🦖 拍擊實體大按鈕起跑跳躍！</span>' :
                              (mode === 4) ? '<span>🏎️ 第 1 拍起跑狂飆 · 第 2 拍急煞！</span>' :
                              (mode === 5) ? '<span>🏗️ 拍擊實體大按鈕 精準落下堆疊！</span>' :
-                             (mode === 6) ? '<span>🚀 按住按鈕噴射上升 · 放開重力下墜！</span>' :
+                             (mode === 6) ? '<span>🚀 拍擊實體大按鈕 向上噴射穿洞！</span>' :
                              '<span>🔘 拍擊實體大按鈕開始！</span>';
       playTone(700, 'sine', 0.08, 0.25);
     }
@@ -1446,6 +1513,8 @@ const char PAGE_HTML[] PROGMEM = R"rawliteral(
       wifiDrawer.classList.remove('open');
       const unlockModal = document.getElementById('unlockModal');
       if (unlockModal) unlockModal.classList.remove('open');
+      const modeDrawer = document.getElementById('modeDrawer');
+      if (modeDrawer) modeDrawer.classList.remove('open');
     }
 
     function copyTextQuick(txt) {
@@ -3501,7 +3570,7 @@ const char PAGE_HTML[] PROGMEM = R"rawliteral(
     }
 
     // ==========================================================================
-    // 🚀 模式 6：噴射背包穿洞 (Jetpack Cave · 按住點火/放開下墜 · 60Hz 固定步長)
+    // 🚀 模式 6：噴射背包穿洞 (Jetpack Cave · 街機拍擊推進 · 60Hz 固定步長)
     // ==========================================================================
     const jetpackCanvas = document.getElementById('jetpackCanvas');
     const jetpackCtx = jetpackCanvas ? jetpackCanvas.getContext('2d') : null;
@@ -3513,9 +3582,10 @@ const char PAGE_HTML[] PROGMEM = R"rawliteral(
     let jetpackLoopId = null;
     let jetpackState = 'READY'; // READY | PLAYING | OVER
     let jetpackThrust = false;
+    let jetFlameFrames = 0;
     let jetpackScore = 0;
     let jetpackDistFloat = 0;
-    let jetpackSpeed = 3.6;
+    let jetpackSpeed = 2.7;
     let jetpackOverTime = 0;
     let jetpackLastFrameTime = 0;
     let jetpackAccumulator = 0;
@@ -3529,7 +3599,7 @@ const char PAGE_HTML[] PROGMEM = R"rawliteral(
     let caveNextSegX = 0;
     let caveCenterY = 150;
     let caveTargetCenterY = 150;
-    let caveGap = 196;
+    let caveGap = 220;
     let caveSegCounter = 0;
     const CAVE_SEG_W = 25;
 
@@ -3556,10 +3626,10 @@ const char PAGE_HTML[] PROGMEM = R"rawliteral(
       if (jetpackCurrentScoreEl) jetpackCurrentScoreEl.innerText = String(jetpackScore).padStart(5, '0');
       if (jetpackStatusBadge) {
         if (jetpackState === 'PLAYING') {
-          jetpackStatusBadge.innerText = jetpackThrust ? '🔥 噴射點火中！' : '⬇️ 重力滑翔中';
-          jetpackStatusBadge.style.color = jetpackThrust ? '#ff7b00' : '#00f2fe';
+          jetpackStatusBadge.innerText = (jetFlameFrames > 0) ? '🔥 噴射推進！' : '✈️ 滑翔中 · 拍擊上升';
+          jetpackStatusBadge.style.color = (jetFlameFrames > 0) ? '#ff7b00' : '#00f2fe';
         } else {
-          jetpackStatusBadge.innerText = '按住 = 🔥上升 · 放開 = ⬇️下墜';
+          jetpackStatusBadge.innerText = '拍擊按鈕 = 🔥 向上噴射';
           jetpackStatusBadge.style.color = '#ffb703';
         }
       }
@@ -3568,32 +3638,34 @@ const char PAGE_HTML[] PROGMEM = R"rawliteral(
     function generateCaveSegment(safeFlat) {
       caveSegCounter++;
       if (!safeFlat) {
-        // 隨分數漸進縮窄洞穴通道（保底 118px 絕對可過）
-        caveGap = Math.max(118, 196 - jetpackScore * 0.055);
-        if (caveSegCounter % 7 === 0) {
-          const margin = caveGap / 2 + 24;
-          caveTargetCenterY = margin + Math.random() * (300 - margin * 2);
+        // 隨分數溫和縮窄洞穴通道（起步超寬 220px，保底 136px 友善可過）
+        caveGap = Math.max(136, 220 - jetpackScore * 0.045);
+        if (caveSegCounter % 10 === 0) {
+          const margin = caveGap / 2 + 20;
+          const minCenter = Math.max(margin, caveCenterY - 58);
+          const maxCenter = Math.min(300 - margin, caveCenterY + 58);
+          caveTargetCenterY = minCenter + Math.random() * Math.max(1, maxCenter - minCenter);
         }
-        caveCenterY += (caveTargetCenterY - caveCenterY) * 0.22;
+        caveCenterY += (caveTargetCenterY - caveCenterY) * 0.14;
       } else {
-        caveGap = 196;
+        caveGap = 220;
         caveCenterY = 150;
       }
 
-      const topH = Math.max(18, caveCenterY - caveGap / 2);
-      const botY = Math.min(282, caveCenterY + caveGap / 2);
+      const topH = Math.max(14, caveCenterY - caveGap / 2);
+      const botY = Math.min(286, caveCenterY + caveGap / 2);
       caveSegs.push({ x: caveNextSegX, topH: topH, botY: botY });
 
-      // 進入中段後偶爾出現霓虹雷射障礙柱
-      if (!safeFlat && caveSegCounter > 24 && caveSegCounter % 18 === 0) {
-        const obsH = Math.min(58, caveGap * 0.34);
-        const minY = topH + 14;
-        const maxY = botY - obsH - 14;
+      // 飛過 120m 後才稀疏出現霓虹雷射障礙柱，確保新手輕鬆進入節奏
+      if (!safeFlat && jetpackScore >= 120 && caveSegCounter % 24 === 0) {
+        const obsH = Math.min(48, caveGap * 0.28);
+        const minY = topH + 22;
+        const maxY = botY - obsH - 22;
         if (maxY > minY) {
           caveObstacles.push({
             x: caveNextSegX + 6,
             y: minY + Math.random() * (maxY - minY),
-            w: 14,
+            w: 12,
             h: obsH
           });
         }
@@ -3607,10 +3679,10 @@ const char PAGE_HTML[] PROGMEM = R"rawliteral(
       caveNextSegX = 0;
       caveCenterY = 150;
       caveTargetCenterY = 150;
-      caveGap = 196;
+      caveGap = 220;
       caveSegCounter = 0;
-      for (let i = 0; i < 38; i++) {
-        generateCaveSegment(i < 20);
+      for (let i = 0; i < 40; i++) {
+        generateCaveSegment(i < 26);
       }
     }
 
@@ -3618,9 +3690,10 @@ const char PAGE_HTML[] PROGMEM = R"rawliteral(
       if (jetpackLoopId) { cancelAnimationFrame(jetpackLoopId); jetpackLoopId = null; }
       jetpackState = 'READY';
       jetpackThrust = false;
+      jetFlameFrames = 0;
       jetpackScore = 0;
       jetpackDistFloat = 0;
-      jetpackSpeed = 3.6;
+      jetpackSpeed = 2.7;
       jetpackLastMilestone = 0;
       jetParticles = [];
       jetPlayer.y = 150;
@@ -3639,29 +3712,30 @@ const char PAGE_HTML[] PROGMEM = R"rawliteral(
         jetpackCtx.fillText('JETPACK CAVE', 400, 134);
         jetpackCtx.fillStyle = '#e2e8f0';
         jetpackCtx.font = 'bold 17px system-ui, sans-serif';
-        jetpackCtx.fillText('按住實體按鈕噴射上升 · 放開下墜！', 400, 174);
+        jetpackCtx.fillText('拍擊實體按鈕向上噴射 · 輕鬆滑翔穿洞！', 400, 174);
         jetpackCtx.restore();
       }
       bottomHint.className = 'bottom-hint';
-      bottomHint.innerHTML = '<span>🚀 按住實體大按鈕點火起飛！</span>';
+      bottomHint.innerHTML = '<span>🚀 拍擊實體大按鈕 向上噴射起飛！</span>';
     }
 
     function startJetpackGame() {
       jetpackState = 'PLAYING';
-      jetpackThrust = true;
+      jetpackThrust = false;
+      jetFlameFrames = 12;
       jetpackScore = 0;
       jetpackDistFloat = 0;
-      jetpackSpeed = 3.6;
+      jetpackSpeed = 2.7;
       jetpackLastMilestone = 0;
       jetParticles = [];
       jetPlayer.y = 150;
-      jetPlayer.vy = -1.8;
+      jetPlayer.vy = -3.4;
       resetCaveGeometry();
       updateJetpackHUD();
       jetpackLastFrameTime = performance.now();
       jetpackAccumulator = 0;
       bottomHint.className = 'bottom-hint';
-      bottomHint.innerHTML = '<span>🔥 按住點火上升 · 放開滑翔，千萬別撞壁！</span>';
+      bottomHint.innerHTML = '<span>🔥 輕快節奏拍擊上升 · 滑翔穿梭洞穴！</span>';
       playTone(760, 'triangle', 0.08, 0.35);
       if (jetpackLoopId) cancelAnimationFrame(jetpackLoopId);
       jetpackLoop();
@@ -3678,21 +3752,32 @@ const char PAGE_HTML[] PROGMEM = R"rawliteral(
         startJetpackGame();
         return;
       }
-      jetpackThrust = true;
+      // 🚀 Flappy 街機拍擊推進：每拍一下輕快向上噴射一小段！
+      jetPlayer.vy = -4.2;
+      jetFlameFrames = 12;
+      for (let k = 0; k < 5; k++) {
+        jetParticles.push({
+          x: jetPlayer.x - 14,
+          y: jetPlayer.y + 3 + (Math.random() - 0.5) * 8,
+          vx: -jetpackSpeed - Math.random() * 2.5,
+          vy: 1.2 + Math.random() * 2.5,
+          r: Math.random() * 4.5 + 2.2,
+          color: (k % 2 === 0) ? '#ffb703' : '#ff5500',
+          life: 16, maxLife: 16
+        });
+      }
       updateJetpackHUD();
-      playTone(540, 'triangle', 0.03, 0.14);
+      playTone(620, 'triangle', 0.045, 0.22);
     }
 
     function jetpackRelease() {
-      if (jetpackThrust) {
-        jetpackThrust = false;
-        if (currentGameMode === 6) updateJetpackHUD();
-      }
+      jetpackThrust = false;
     }
 
     function triggerJetpackCrash() {
       jetpackState = 'OVER';
       jetpackThrust = false;
+      jetFlameFrames = 0;
       jetpackOverTime = performance.now();
 
       for (let i = 0; i < 32; i++) {
@@ -3731,7 +3816,7 @@ const char PAGE_HTML[] PROGMEM = R"rawliteral(
     function stepJetpackPhysics() {
       // 更新背景星點
       for (let i = 0; i < jetStars.length; i++) {
-        jetStars[i].x -= jetStars[i].v * (jetpackState === 'PLAYING' ? 2.2 : 0.6);
+        jetStars[i].x -= jetStars[i].v * (jetpackState === 'PLAYING' ? 2.0 : 0.6);
         if (jetStars[i].x < 0) jetStars[i].x = 800;
       }
 
@@ -3746,31 +3831,28 @@ const char PAGE_HTML[] PROGMEM = R"rawliteral(
 
       if (jetpackState !== 'PLAYING') return;
 
-      // 玩家垂直動力學 (60Hz 固定步長)
-      const gravity = 0.34;
-      const thrustAccel = jetpackThrust ? -0.72 : 0;
-      jetPlayer.vy += gravity + thrustAccel;
-      if (jetPlayer.vy < -5.8) jetPlayer.vy = -5.8;
-      if (jetPlayer.vy > 6.2) jetPlayer.vy = 6.2;
+      // 玩家柔和重力動力學 (60Hz 固定步長 · 街機拍擊手感)
+      const gravity = 0.21;
+      jetPlayer.vy += gravity;
+      if (jetPlayer.vy > 4.6) jetPlayer.vy = 4.6;
       jetPlayer.y += jetPlayer.vy;
 
-      // 噴射火焰粒子
-      if (jetpackThrust) {
-        for (let k = 0; k < 2; k++) {
-          jetParticles.push({
-            x: jetPlayer.x - 14,
-            y: jetPlayer.y + 4 + (Math.random() - 0.5) * 6,
-            vx: -jetpackSpeed - Math.random() * 2.2,
-            vy: 1.5 + Math.random() * 2.2,
-            r: Math.random() * 4 + 2.5,
-            color: (Math.random() > 0.45) ? '#ffb703' : '#ff5500',
-            life: 16, maxLife: 16
-          });
-        }
+      // 每次拍擊後的尾焰殘影
+      if (jetFlameFrames > 0) {
+        jetFlameFrames--;
+        jetParticles.push({
+          x: jetPlayer.x - 14,
+          y: jetPlayer.y + 3 + (Math.random() - 0.5) * 5,
+          vx: -jetpackSpeed - Math.random() * 1.8,
+          vy: 0.8 + Math.random() * 1.6,
+          r: Math.random() * 3.5 + 2,
+          color: (Math.random() > 0.45) ? '#ffb703' : '#ff5500',
+          life: 14, maxLife: 14
+        });
       }
 
-      // 推進洞穴與障礙物
-      jetpackSpeed = Math.min(3.6 + jetpackScore * 0.0022, 6.8);
+      // 推進洞穴與障礙物（由慢漸快，親民好上手）
+      jetpackSpeed = Math.min(2.7 + jetpackScore * 0.0018, 5.5);
       for (let i = 0; i < caveSegs.length; i++) caveSegs[i].x -= jetpackSpeed;
       caveNextSegX -= jetpackSpeed;
       while (caveSegs.length > 0 && caveSegs[0].x + CAVE_SEG_W < -30) {
@@ -3788,7 +3870,7 @@ const char PAGE_HTML[] PROGMEM = R"rawliteral(
       }
 
       // 距離計分與里程碑音效
-      jetpackDistFloat += jetpackSpeed * 0.085;
+      jetpackDistFloat += jetpackSpeed * 0.09;
       jetpackScore = Math.floor(jetpackDistFloat);
       if (jetpackScore > jetpackHiScore) {
         jetpackHiScore = jetpackScore;
@@ -3800,9 +3882,9 @@ const char PAGE_HTML[] PROGMEM = R"rawliteral(
       }
       updateJetpackHUD();
 
-      // 碰撞判定（寬容 3px 內縮讓手感公平爽快）
-      const px1 = jetPlayer.x - 11, px2 = jetPlayer.x + 11;
-      const py1 = jetPlayer.y - 8,  py2 = jetPlayer.y + 8;
+      // 友善小核心碰撞判定（擦邊容錯，手感爽快不冤死）
+      const px1 = jetPlayer.x - 9, px2 = jetPlayer.x + 9;
+      const py1 = jetPlayer.y - 6, py2 = jetPlayer.y + 6;
 
       if (py1 <= 4 || py2 >= 296) {
         triggerJetpackCrash();
@@ -3926,7 +4008,7 @@ const char PAGE_HTML[] PROGMEM = R"rawliteral(
         ctx.rotate(tilt);
 
         // 噴射尾焰
-        if (jetpackThrust) {
+        if (jetFlameFrames > 0) {
           ctx.fillStyle = '#ff7b00';
           ctx.beginPath();
           ctx.moveTo(-14, -4);
@@ -3994,7 +4076,7 @@ const char PAGE_HTML[] PROGMEM = R"rawliteral(
 
         ctx.fillStyle = '#94a3b8';
         ctx.font = '14px system-ui, sans-serif';
-        ctx.fillText('按住實體大按鈕 立即再次起飛！', 400, 220);
+        ctx.fillText('拍擊實體大按鈕 立即再次起飛！', 400, 220);
         ctx.restore();
       }
     }
