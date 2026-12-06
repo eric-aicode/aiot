@@ -792,7 +792,7 @@ const char PAGE_HTML[] PROGMEM = R"rawliteral(
       <div class="vocab-card" id="tfCard">
         <div class="vocab-main-en" id="tfWordEn">WORD BLITZ</div>
         <div class="vocab-main-zh" id="tfWordZh">108 課綱 2,000 單字是非戰</div>
-        <div class="vocab-feedback-line" id="tfFeedback">配對正確 ✅ 立刻拍按鈕 · 陷阱題 ❌ 忍住別拍！</div>
+        <div class="vocab-feedback-line" id="tfFeedback">✓ 拍 1 下 ＝ 對 ✅  ｜  ✕ 連拍 2 下 ＝ 錯 ❌</div>
         <div class="vocab-review-box" id="tfReviewBox" style="display:none;"></div>
       </div>
       <div class="vocab-prog-track"><div class="vocab-prog-fill" id="tfProgFill"></div></div>
@@ -981,8 +981,8 @@ const char PAGE_HTML[] PROGMEM = R"rawliteral(
       { id: 4, name: '🏎️ 懸崖勒馬極限煞車', desc: '第1拍衝刺、第2拍急煞，挑戰 0.0cm 封神', hint: '🏎️ 第 1 拍<strong>油門狂飆</strong>！第 2 拍<strong>死命極限踩煞車！</strong>', lbKey: 'cliff10s_lb', lbTitle: '🏎️ 懸崖車神榜 (Top 5)' },
       { id: 5, name: '🏗️ 極限摩天疊疊樂', desc: '抓準時機拍擊對齊，完美連擊回寬蓋大樓', hint: '🏗️ 精準拍擊落下 <strong>層層堆出最高摩天樓！</strong>', lbKey: 'stacker10s_lb', lbTitle: '🏗️ 摩天大樓榜 (Top 5)' },
       { id: 6, name: '🚀 噴射背包穿洞', desc: '拍一下往上噴射一小段，輕鬆滑翔穿過洞穴', hint: '🚀 <strong>拍擊按鈕向上噴射</strong> · 滑翔穿梭霓虹洞穴！', lbKey: 'jetpack10s_lb', lbTitle: '🚀 噴射飛俠榜 (Top 5)' },
-      { id: 7, name: '⚡ 單字是非閃電戰', desc: '108課綱2000字！配對正確拍按鈕，陷阱忍住別拍', hint: '⚡ <strong>配對正確 ✅ 立刻拍！</strong> 陷阱題 ❌ 忍住別拍！', lbKey: 'vocab_tf_lb', lbTitle: '⚡ 單字是非榜 (Top 5)' },
-      { id: 8, name: '🎰 單字雷達四選一', desc: '108課綱2000字！光框掃到正解瞬間猛拍鎖定', hint: '🎰 <strong>光框掃到正解瞬間猛拍按鈕！</strong>', lbKey: 'vocab_radar_lb', lbTitle: '🎰 單字雷達榜 (Top 5)' }
+      { id: 7, name: '⚡ 單字是非閃電戰', desc: '108課綱2000字！拍1下＝對✅、連拍2下＝錯❌，零等待飆題', hint: '⚡ <strong>拍 1 下 ＝ 對 ✅</strong> ｜ <strong>連拍 2 下 ＝ 錯 ❌</strong>', lbKey: 'vocab_tf_lb', lbTitle: '⚡ 單字是非榜 (Top 5)' },
+      { id: 8, name: '🎰 單字雷達四選一', desc: '108課綱2000字！預讀後雷達開掃、4選項公平輪配', hint: '🎰 <strong>預讀看題 ➔ 光框掃到正解猛拍鎖定！</strong>', lbKey: 'vocab_radar_lb', lbTitle: '🎰 單字雷達榜 (Top 5)' }
     ];
     let currentGameMode = 0;
 
@@ -1423,8 +1423,8 @@ const char PAGE_HTML[] PROGMEM = R"rawliteral(
         if (e.cancelable) e.preventDefault(); // 阻止平板合成二次 click 與手勢放大
       }
       const now = performance.now();
-      // 手速狂拍模式支援 40 CPS (間隔 25ms)；噴射背包 35ms 支援靈敏點放；其他遊戲模式 100ms 嚴格防抖
-      const minInterval = (currentGameMode === 1) ? 25 : (currentGameMode === 6) ? 35 : 100;
+      // 手速狂拍 25ms；噴射背包 35ms；單字是非(支援快速雙擊) 55ms；其他遊戲 100ms 嚴格防抖
+      const minInterval = (currentGameMode === 1) ? 25 : (currentGameMode === 6) ? 35 : (currentGameMode === 7) ? 55 : 100;
       if (now - lastTapTimestamp < minInterval) return;
       lastTapTimestamp = now;
 
@@ -4430,22 +4430,29 @@ const char PAGE_HTML[] PROGMEM = R"rawliteral(
     let vocabUsedSet = new Set();
     let vocabRng = Math.random;
 
-    // 模式 7 專用狀態
+    // 模式 7 專用狀態 (拍 1 下 = 對 / 連拍 2 下 = 錯)
+    const TF_DOUBLE_TAP_MS = 260;
     let tfCurWord = null;
     let tfShownZh = '';
     let tfIsMatch = true;
     let tfQStartTime = 0;
-    let tfQDurationMs = 2500;
+    let tfQDurationMs = 4000;
+    let tfPendingTimer = null;
+    let tfMatchBag = [];
 
-    // 模式 8 專用狀態
+    // 模式 8 專用狀態 (0.75 秒預讀看題 + 4 選項洗牌袋公平調配)
+    const RADAR_PREREAD_MS = 750;
     let radarCurWord = null;
     let radarDirActual = 'EN2ZH';
     let radarOptions = [];
     let radarCorrectIdx = 0;
-    let radarScanIdx = 0;
+    let radarScanIdx = -1;
+    let radarScanningActive = false;
     let radarLastStepTime = 0;
     let radarStepMs = 760;
     let radarQStartTime = 0;
+    let radarPosBag = [];
+    let radarLastCorrectPos = -1;
 
     function createSeededRng(seed) {
       let a = (seed >>> 0) || 123456789;
@@ -4528,6 +4535,7 @@ const char PAGE_HTML[] PROGMEM = R"rawliteral(
     function stopVocabLoops() {
       if (vocabLoopId) { cancelAnimationFrame(vocabLoopId); vocabLoopId = null; }
       if (vocabNextTimer) { clearTimeout(vocabNextTimer); vocabNextTimer = null; }
+      if (tfPendingTimer) { clearTimeout(tfPendingTimer); tfPendingTimer = null; }
       vocabLocked = false;
     }
 
@@ -4725,7 +4733,7 @@ const char PAGE_HTML[] PROGMEM = R"rawliteral(
         if (card) card.className = 'vocab-card';
         document.getElementById('tfWordEn').innerText = 'WORD BLITZ';
         document.getElementById('tfWordZh').innerText = '108 課綱 2,000 字是非戰';
-        document.getElementById('tfFeedback').innerText = '配對正確 ✅ 立刻拍按鈕 · 陷阱題 ❌ 忍住別拍！';
+        document.getElementById('tfFeedback').innerText = '✓ 拍 1 下 ＝ 對 ✅  ｜  ✕ 連拍 2 下 ＝ 錯 ❌';
         document.getElementById('tfFeedback').style.color = 'var(--cyan)';
         document.getElementById('tfReviewBox').style.display = 'none';
         document.getElementById('tfScoreEl').innerText = '0';
@@ -4765,20 +4773,23 @@ const char PAGE_HTML[] PROGMEM = R"rawliteral(
       vocabMaxCombo = 0;
       vocabMistakes = [];
       vocabUsedSet.clear();
+      tfMatchBag = [];
+      radarPosBag = [];
+      radarLastCorrectPos = -1;
 
       if (currentGameMode === 7) {
         document.getElementById('tfReviewBox').style.display = 'none';
         document.getElementById('tfScoreEl').innerText = '0';
         document.getElementById('tfComboEl').innerText = '';
         bottomHint.className = 'bottom-hint';
-        bottomHint.innerHTML = '<span>⚡ 配對正確立刻拍！陷阱題忍住別拍！</span>';
+        bottomHint.innerHTML = '<span>⚡ ✓ 拍 1 下 ＝ 對 ✅ ｜ ✕ 連拍 2 下 ＝ 錯 ❌</span>';
         nextTfQuestion();
       } else if (currentGameMode === 8) {
         document.getElementById('radarReviewBox').style.display = 'none';
         document.getElementById('radarScoreEl').innerText = '0';
         document.getElementById('radarComboEl').innerText = '';
         bottomHint.className = 'bottom-hint';
-        bottomHint.innerHTML = '<span>🎰 光框掃到正解瞬間猛拍實體按鈕！</span>';
+        bottomHint.innerHTML = '<span>🎰 預讀 0.75 秒後開掃！掃到正解瞬間猛拍按鈕！</span>';
         nextRadarQuestion();
       }
       playTone(880, 'triangle', 0.08, 0.35);
@@ -4801,23 +4812,34 @@ const char PAGE_HTML[] PROGMEM = R"rawliteral(
       if (cEl) cEl.innerText = vocabCombo >= 2 ? `🔥x${vocabCombo}` : '';
     }
 
-    // ---- 模式 7：⚡ 單字是非閃電戰 ----
+    // ---- 模式 7：⚡ 單字是非閃電戰 (拍 1 下 = 對 / 連拍 2 下 = 錯) ----
+    function drawFairTfMatch() {
+      if (tfMatchBag.length === 0) {
+        tfMatchBag = [true, true, false, false];
+        for (let i = tfMatchBag.length - 1; i > 0; i--) {
+          const j = Math.floor(vocabRng() * (i + 1));
+          const tmp = tfMatchBag[i]; tfMatchBag[i] = tfMatchBag[j]; tfMatchBag[j] = tmp;
+        }
+      }
+      return tfMatchBag.pop();
+    }
+
     function nextTfQuestion() {
       if (vocabState !== 'PLAYING' || currentGameMode !== 7) return;
+      if (tfPendingTimer) { clearTimeout(tfPendingTimer); tfPendingTimer = null; }
       vocabLocked = false;
       const lv = getCurrentAdaptiveLevel();
       tfCurWord = pickVocabWord(lv);
-      // 約 55% 正確配對、45% 陷阱配對
-      tfIsMatch = (vocabRng() < 0.55);
+      // 公平洗牌袋：每 4 題保證剛好 2 對 2 錯
+      tfIsMatch = drawFairTfMatch();
       if (tfIsMatch) {
         tfShownZh = tfCurWord.zh;
-        tfQDurationMs = (lv === 1) ? 2700 : (lv === 2) ? 2450 : 2200;
       } else {
         const fake = pickDistractorWords(tfCurWord, 1, lv)[0] || VOCAB_FALLBACK[0];
         tfShownZh = fake.zh;
-        // 陷阱題倒數稍俐落，忍住不拍不拖戲
-        tfQDurationMs = (lv === 1) ? 2150 : (lv === 2) ? 1950 : 1800;
       }
+      // 思考時間上限（有答案隨時拍 1 下或連拍 2 下秒換題，無需乾等）
+      tfQDurationMs = (lv === 1) ? 4000 : (lv === 2) ? 3600 : 3200;
       tfQStartTime = performance.now();
 
       const card = document.getElementById('tfCard');
@@ -4826,19 +4848,42 @@ const char PAGE_HTML[] PROGMEM = R"rawliteral(
       document.getElementById('tfWordEn').innerText = tfCurWord.w;
       document.getElementById('tfWordZh').innerText = tfShownZh;
       const fb = document.getElementById('tfFeedback');
-      fb.innerText = '對就拍按鈕 ✅  ｜  錯就忍住 ❌';
+      fb.innerText = '✓ 拍 1 下 ＝ 對 ✅  ｜  ✕ 連拍 2 下 ＝ 錯 ❌';
       fb.style.color = '#94a3b8';
       speakEnglishWord(tfCurWord.w);
     }
 
-    function resolveTfAnswer(pressed) {
+    function handleTfPress() {
       if (vocabLocked || vocabState !== 'PLAYING') return;
+      if (!tfPendingTimer) {
+        // 第 1 拍：啟動 260ms 黃金雙擊判定窗
+        const fb = document.getElementById('tfFeedback');
+        if (fb) {
+          fb.innerText = '👆 已拍 1 下（✅ 對）… 若要選 ❌ 錯請再拍 1 下！';
+          fb.style.color = 'var(--gold)';
+        }
+        playTone(760, 'sine', 0.035, 0.2);
+        tfPendingTimer = setTimeout(() => {
+          tfPendingTimer = null;
+          resolveTfAnswer(true, false);
+        }, TF_DOUBLE_TAP_MS);
+      } else {
+        // 第 2 拍於 260ms 內抵達：0ms 瞬發判定為「❌ 錯」！
+        clearTimeout(tfPendingTimer);
+        tfPendingTimer = null;
+        resolveTfAnswer(false, false);
+      }
+    }
+
+    function resolveTfAnswer(userSaysMatch, isTimeout) {
+      if (vocabLocked || vocabState !== 'PLAYING') return;
+      if (tfPendingTimer) { clearTimeout(tfPendingTimer); tfPendingTimer = null; }
       vocabLocked = true;
       vocabAttempts++;
       const card = document.getElementById('tfCard');
       const fb = document.getElementById('tfFeedback');
       const isEndless = (vocabTimeConfig[7] === 0);
-      const isCorrect = (pressed === tfIsMatch);
+      const isCorrect = (!isTimeout && (userSaysMatch === tfIsMatch));
 
       if (isCorrect) {
         vocabScore++;
@@ -4846,19 +4891,25 @@ const char PAGE_HTML[] PROGMEM = R"rawliteral(
         if (vocabCombo > vocabMaxCombo) vocabMaxCombo = vocabCombo;
         updateVocabScoreUI();
         if (card) card.className = 'vocab-card flash-ok';
-        fb.innerText = tfIsMatch ? '✅ 精準命中！+1 題' : `✅ 成功識破陷阱！(正解：${tfCurWord.zh}) +1 題`;
+        fb.innerText = tfIsMatch
+          ? '✅ 拍 1 下命中！+1 題'
+          : `✅ 連拍 2 下識破陷阱！(正解：${tfCurWord.zh}) +1 題`;
         fb.style.color = 'var(--green)';
         playTone(900 + Math.min(vocabCombo * 55, 700), 'triangle', 0.09, 0.35);
-        vocabNextTimer = setTimeout(nextTfQuestion, tfIsMatch ? 280 : 480);
+        vocabNextTimer = setTimeout(nextTfQuestion, tfIsMatch ? 280 : 420);
       } else {
         // 答錯：不加分 + 斷 Combo + 不扣秒（若為無限生存則結束！）
         vocabCombo = 0;
         updateVocabScoreUI();
         recordVocabMistake(tfCurWord);
         if (card) card.className = 'vocab-card flash-bad';
-        fb.innerText = pressed
-          ? `❌ 掉進陷阱！正確意思：${tfCurWord.w} = ${tfCurWord.zh}`
-          : `❌ 漏拍了！正確意思：${tfCurWord.w} = ${tfCurWord.zh}`;
+        if (isTimeout) {
+          fb.innerText = `⏰ 思考逾時！正解：${tfCurWord.w} = ${tfCurWord.zh}`;
+        } else {
+          fb.innerText = userSaysMatch
+            ? `❌ 選錯了（這是陷阱）！正解：${tfCurWord.w} = ${tfCurWord.zh}`
+            : `❌ 選錯了（其實是對的）！${tfCurWord.w} = ${tfCurWord.zh}`;
+        }
         fb.style.color = '#fca5a5';
         playTone(210, 'sawtooth', 0.2, 0.45);
         document.body.classList.add('screen-shake');
@@ -4870,7 +4921,26 @@ const char PAGE_HTML[] PROGMEM = R"rawliteral(
       }
     }
 
-    // ---- 模式 8：🎰 單字雷達四選一 ----
+    // ---- 模式 8：🎰 單字雷達四選一 (0.75秒預讀看題 + A/B/C/D 公平洗牌袋) ----
+    function drawFairRadarPos() {
+      if (radarPosBag.length === 0) {
+        radarPosBag = [0, 1, 2, 3];
+        for (let i = radarPosBag.length - 1; i > 0; i--) {
+          const j = Math.floor(vocabRng() * (i + 1));
+          const tmp = radarPosBag[i]; radarPosBag[i] = radarPosBag[j]; radarPosBag[j] = tmp;
+        }
+        // 避免跨袋交界連續兩題正解卡在同一個選項位置
+        if (radarPosBag[radarPosBag.length - 1] === radarLastCorrectPos) {
+          const tmp = radarPosBag[0];
+          radarPosBag[0] = radarPosBag[radarPosBag.length - 1];
+          radarPosBag[radarPosBag.length - 1] = tmp;
+        }
+      }
+      const pos = radarPosBag.pop();
+      radarLastCorrectPos = pos;
+      return pos;
+    }
+
     function nextRadarQuestion() {
       if (vocabState !== 'PLAYING' || currentGameMode !== 8) return;
       vocabLocked = false;
@@ -4884,31 +4954,35 @@ const char PAGE_HTML[] PROGMEM = R"rawliteral(
         radarDirActual = radarDirMode;
       }
 
-      // 洗牌 4 個選項
-      const opts = [radarCurWord, ...distractors];
-      for (let i = opts.length - 1; i > 0; i--) {
-        const j = Math.floor(vocabRng() * (i + 1));
-        const tmp = opts[i]; opts[i] = opts[j]; opts[j] = tmp;
+      // 依公平洗牌袋指定本題正解位置 (每 4 題 A/B/C/D 各剛好出現 1 次)
+      const targetPos = drawFairRadarPos();
+      const opts = new Array(4);
+      opts[targetPos] = radarCurWord;
+      let dIdx = 0;
+      for (let i = 0; i < 4; i++) {
+        if (i !== targetPos) opts[i] = distractors[dIdx++];
       }
+
       radarOptions = opts;
-      radarCorrectIdx = opts.findIndex(x => x.w === radarCurWord.w);
-      radarScanIdx = 0;
+      radarCorrectIdx = targetPos;
+      radarScanIdx = -1;            // 預讀期先不點亮光框，保護第 1 選項 A 不被錯過！
+      radarScanningActive = false;
       radarStepMs = (lv === 1) ? 780 : (lv === 2) ? 680 : 580;
-      radarLastStepTime = performance.now();
-      radarQStartTime = radarLastStepTime;
+      radarQStartTime = performance.now();
+      radarLastStepTime = radarQStartTime;
 
       const card = document.getElementById('radarCard');
       if (card) card.className = 'vocab-card';
       document.getElementById('radarLevelBadge').innerText = getLevelBadgeText(lv);
       document.getElementById('radarPrompt').innerText = (radarDirActual === 'EN2ZH') ? radarCurWord.w : radarCurWord.zh;
       const fb = document.getElementById('radarFeedback');
-      fb.innerText = (radarDirActual === 'EN2ZH') ? '選出正確【中文意思】！' : '選出正確【英文單字】！';
-      fb.style.color = '#94a3b8';
+      fb.innerText = '👀 預讀看題中… 即將從 A 啟動雷達！';
+      fb.style.color = 'var(--gold)';
 
       for (let i = 0; i < 4; i++) {
         const el = document.getElementById('radarOpt' + i);
         if (el) {
-          el.className = (i === 0) ? 'radar-opt scan-active' : 'radar-opt';
+          el.className = 'radar-opt';
           const txt = el.querySelector('.opt-txt');
           if (txt) txt.innerText = (radarDirActual === 'EN2ZH') ? opts[i].zh : opts[i].w;
         }
@@ -4922,7 +4996,7 @@ const char PAGE_HTML[] PROGMEM = R"rawliteral(
 
     function resolveRadarAnswer() {
       if (vocabLocked || vocabState !== 'PLAYING') return;
-      if (performance.now() - radarQStartTime < 150) return; // 防上題殘留連拍誤選 A
+      if (!radarScanningActive || radarScanIdx < 0) return; // 預讀期內誤拍不罰分、不鎖定
       vocabLocked = true;
       vocabAttempts++;
 
@@ -5039,7 +5113,7 @@ const char PAGE_HTML[] PROGMEM = R"rawliteral(
         return;
       }
       if (vocabState === 'PLAYING') {
-        if (currentGameMode === 7) resolveTfAnswer(true);
+        if (currentGameMode === 7) handleTfPress();
         else if (currentGameMode === 8) resolveRadarAnswer();
       }
     }
@@ -5079,11 +5153,28 @@ const char PAGE_HTML[] PROGMEM = R"rawliteral(
           bar.style.transform = `scaleX(${pct})`;
           bar.style.background = pct < 0.3 ? 'linear-gradient(90deg, #ff0055, #ff7b00)' : 'linear-gradient(90deg, #00ff87, #00f2fe)';
         }
-        if (qElapsed >= tfQDurationMs) {
-          resolveTfAnswer(false); // 倒數結束未拍
+        if (!tfPendingTimer && qElapsed >= tfQDurationMs) {
+          resolveTfAnswer(false, true); // 逾時未作答
         }
       } else if (currentGameMode === 8 && !vocabLocked) {
-        if (now - radarLastStepTime >= radarStepMs) {
+        if (!radarScanningActive) {
+          // 0.75 秒預讀看題結束，正式從 A 啟動雷達掃描！
+          if (now - radarQStartTime >= RADAR_PREREAD_MS) {
+            radarScanningActive = true;
+            radarScanIdx = 0;
+            radarLastStepTime = now;
+            const fb = document.getElementById('radarFeedback');
+            if (fb) {
+              fb.innerText = (radarDirActual === 'EN2ZH') ? '🎯 選出正確【中文意思】！' : '🎯 選出正確【英文單字】！';
+              fb.style.color = '#94a3b8';
+            }
+            for (let i = 0; i < 4; i++) {
+              const el = document.getElementById('radarOpt' + i);
+              if (el) el.classList.toggle('scan-active', i === 0);
+            }
+            playTone(540, 'sine', 0.03, 0.13);
+          }
+        } else if (now - radarLastStepTime >= radarStepMs) {
           radarLastStepTime = now;
           radarScanIdx = (radarScanIdx + 1) % 4;
           for (let i = 0; i < 4; i++) {
