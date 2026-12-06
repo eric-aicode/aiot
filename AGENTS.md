@@ -6,10 +6,11 @@
 
 ## 1. 專案定位與核心檔案
 
-目前主力維護專案為 **`Project_10SecChallenge/`**（七合一單鍵競技場，ESP8266 Wemos D1 Mini）：
+目前主力維護專案為 **`Project_10SecChallenge/`**（九合一單鍵競技場，ESP8266 Wemos D1 Mini）：
 
-- `Project_10SecChallenge/Project_10SecChallenge.ino`：ESP8266 韌體主程式（按鍵狀態機、SSE 推送、雙模 AP+STA Wi-Fi、4 碼 mDNS、長按 8 秒雲端 OTA、不拆盒診斷 API）
-- `Project_10SecChallenge/webpage.h`：內嵌於 `PROGMEM` 的完整單頁前端 HTML/CSS/JS（七種遊戲模式 + 跨載具 60Hz 固定物理步長 + 觀戰鎖定 + 雲端/本機 OTA UI）
+- `Project_10SecChallenge/Project_10SecChallenge.ino`：ESP8266 韌體主程式（按鍵狀態機、SSE 推送、`/api/vocab` 單字串流、雙模 AP+STA Wi-Fi、4 碼 mDNS、長按 8 秒雲端 OTA、不拆盒診斷 API）
+- `Project_10SecChallenge/webpage.h`：內嵌於 `PROGMEM` 的完整單頁前端 HTML/CSS/JS（九種遊戲模式 + 9 模式快選面板 + 跨載具 60Hz 固定物理步長 + 觀戰鎖定 + 雲端/本機 OTA UI）
+- `Project_10SecChallenge/vocab_2000.h`：108 課綱國中英文 2,000 分級單字庫（存於 Flash `PROGMEM`，0 byte 動態 RAM，由 `/api/vocab` 按需快取載入）
 - `Project_10SecChallenge/firmware_10SecChallenge.bin`：給裝置 GitHub 雲端一鍵 OTA 下載的已編譯韌體檔案（**每次正式改版都必須同步更新此檔案並推上 `main`**）
 - **五合一穩定備份版**：`history/Project_10SecChallenge_v5_backup/`（2026-12-06 升級七合一前留存之 Commit `b035672` 完整原始碼與已編譯 `.bin`，詳見內附 `BACKUP_INFO.md`）
 - GitHub 倉庫：`https://github.com/eric-aicode/aiot.git`（預設分支 `main`）
@@ -42,7 +43,7 @@
 
 ---
 
-## 3. 七種遊戲模式與按鍵邏輯摘要
+## 3. 九種遊戲模式與按鍵邏輯摘要
 
 | 模式 ID | 名稱 | 核心特色 |
 | :---: | :--- | :--- |
@@ -52,7 +53,9 @@
 | `3` | 經典離線小恐龍 (Dino) | 支援**可變跳躍高度**（短按放開送 `DINO_RELEASE` 截斷 `vy` 小跳，長按大跳）+ 死亡 500ms 防誤觸 |
 | `4` | 懸崖勒馬極限煞車 (Cliff) | 極簡夜空融合巨型距離版面 + 60Hz 固定步長 + ESP8266 權威毫秒同步 |
 | `5` | 極限摩天疊疊樂 (Stacker) | 拍擊切齊堆疊（`STACK_DROP`）+ 裁切碎片物理 + 連擊 Perfect 回寬 + 60Hz 固定步長 |
-| `6` | 噴射背包穿洞 (Jetpack) | 街機 Flappy 拍擊推進（`JETPACK_ON`）+ 柔和重力與寬敞霓虹洞穴 + 60Hz 固定步長（網頁支援 7 模式一鍵快選面板） |
+| `6` | 噴射背包穿洞 (Jetpack) | 街機 Flappy 拍擊推進（`JETPACK_ON`）+ 柔和重力與寬敞霓虹洞穴 + 60Hz 固定步長 |
+| `7` | 單字是非閃電戰 (Word Blitz) | 108 課綱 2,000 字庫（Lv.1→3 漸進）+ 配對正確拍按鈕／陷阱忍住 + `30s/45s/60s/♾️無限生存` + 錯題複習 |
+| `8` | 單字雷達四選一 (Word Radar) | 108 課綱 2,000 字庫 + 光框掃到正解拍下 + `英➔中 / 中➔英 / 隨機` + `30s/45s/60s/♾️無限生存` + 英文朗讀 |
 
 - **實體按鈕長按 1.8 秒**：高音嗶一聲，循環切換下一個遊戲模式並歸零。
 - **實體按鈕長按 8.0 秒**：三連升調啟動音 → 錯峰排隊 → 從 GitHub 直接下載最新 `firmware_10SecChallenge.bin` 寫入並重啟（成功四音 `Do-Mi-Sol-高Do`；Wi-Fi 未連上 2 聲短低音；下載失敗長低音下滑）。

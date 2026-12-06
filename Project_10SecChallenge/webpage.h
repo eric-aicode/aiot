@@ -12,7 +12,7 @@ const char PAGE_HTML[] PROGMEM = R"rawliteral(
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <meta name="apple-mobile-web-app-title" content="10秒競技場">
-  <title>ArenaPod 七合一單鍵競技場</title>
+  <title>ArenaPod 九合一單鍵競技場</title>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Orbitron:wght@700;900&display=swap" media="print" onload="this.media='all'">
   <noscript><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Orbitron:wght@700;900&display=swap"></noscript>
   <style>
@@ -476,6 +476,207 @@ const char PAGE_HTML[] PROGMEM = R"rawliteral(
       box-shadow: 0 0 18px rgba(0,255,135,0.28);
     }
 
+    /* 📚 108 課綱 2,000 單字雙競技舞台樣式 */
+    .vocab-stage {
+      display: none;
+      width: 100%;
+      max-width: min(1040px, 96vw);
+      flex-direction: column;
+      align-items: center;
+      gap: 12px;
+    }
+    .vocab-ctrl-bar {
+      width: 100%;
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: center;
+      gap: 8px;
+    }
+    .vocab-pill {
+      background: rgba(15, 23, 42, 0.85);
+      border: 1px solid rgba(0, 242, 254, 0.35);
+      color: #e2e8f0;
+      padding: 6px 14px;
+      border-radius: 24px;
+      font-size: clamp(0.78rem, 1.5vw, 0.95rem);
+      font-weight: 800;
+      cursor: pointer;
+      transition: all 0.18s ease;
+    }
+    .vocab-pill:hover {
+      background: rgba(0, 242, 254, 0.18);
+      border-color: var(--cyan);
+      color: var(--cyan);
+    }
+    .vocab-pill.endless-on {
+      border-color: var(--purple);
+      color: #e9d5ff;
+      background: rgba(168, 85, 247, 0.25);
+    }
+    .vocab-hud {
+      width: 100%;
+      display: grid;
+      grid-template-columns: 1fr auto 1fr;
+      align-items: center;
+      padding: 8px 16px;
+      border-radius: 14px;
+      background: rgba(11, 19, 36, 0.88);
+      border: 1px solid rgba(255,255,255,0.12);
+      font-family: 'Orbitron', system-ui, sans-serif;
+    }
+    .vocab-timer {
+      font-size: clamp(1.3rem, 3.2vw, 2.2rem);
+      font-weight: 900;
+      color: var(--cyan);
+      font-variant-numeric: tabular-nums;
+    }
+    .vocab-timer.warn { color: var(--gold); }
+    .vocab-timer.crit { color: var(--red); }
+    .vocab-level-tag {
+      font-size: clamp(0.85rem, 1.8vw, 1.15rem);
+      font-weight: 800;
+      padding: 4px 14px;
+      border-radius: 20px;
+      background: rgba(255, 183, 3, 0.16);
+      border: 1px solid rgba(255, 183, 3, 0.45);
+      color: var(--gold);
+      white-space: nowrap;
+    }
+    .vocab-score-wrap {
+      text-align: right;
+      font-size: clamp(1.1rem, 2.5vw, 1.8rem);
+      font-weight: 900;
+      color: var(--green);
+    }
+    .vocab-card {
+      width: 100%;
+      min-height: clamp(190px, 32vh, 280px);
+      padding: clamp(18px, 3vw, 32px);
+      border-radius: 20px;
+      background: linear-gradient(145deg, rgba(15,23,42,0.95), rgba(8,13,26,0.98));
+      border: 2px solid rgba(0, 242, 254, 0.35);
+      box-shadow: 0 14px 40px rgba(0,0,0,0.75);
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      align-items: center;
+      gap: 10px;
+      text-align: center;
+      transition: border-color 0.15s, box-shadow 0.15s, background 0.15s;
+    }
+    .vocab-card.flash-ok {
+      border-color: var(--green);
+      box-shadow: 0 0 36px rgba(0, 255, 135, 0.45);
+      background: linear-gradient(145deg, rgba(6, 46, 30, 0.95), rgba(8, 22, 18, 0.98));
+    }
+    .vocab-card.flash-bad {
+      border-color: var(--red);
+      box-shadow: 0 0 36px rgba(255, 0, 85, 0.48);
+      background: linear-gradient(145deg, rgba(55, 10, 25, 0.95), rgba(24, 8, 16, 0.98));
+    }
+    .vocab-main-en {
+      font-family: 'Orbitron', system-ui, sans-serif;
+      font-size: clamp(2rem, 6.5vw, 4.6rem);
+      font-weight: 900;
+      color: #ffffff;
+      letter-spacing: 1px;
+      line-height: 1.1;
+      word-break: break-word;
+    }
+    .vocab-main-zh {
+      font-size: clamp(1.6rem, 4.8vw, 3.4rem);
+      font-weight: 900;
+      color: var(--gold);
+      line-height: 1.2;
+    }
+    .vocab-feedback-line {
+      font-size: clamp(0.95rem, 2vw, 1.35rem);
+      font-weight: 800;
+      min-height: 1.5em;
+      color: var(--cyan);
+    }
+    .vocab-prog-track {
+      width: 100%;
+      height: 14px;
+      background: rgba(255,255,255,0.1);
+      border-radius: 10px;
+      overflow: hidden;
+    }
+    .vocab-prog-fill {
+      width: 100%;
+      height: 100%;
+      background: linear-gradient(90deg, #00ff87, #00f2fe);
+      transform-origin: left center;
+    }
+    .radar-grid {
+      width: 100%;
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 12px;
+    }
+    .radar-opt {
+      padding: clamp(14px, 2.5vw, 24px) 16px;
+      border-radius: 16px;
+      background: rgba(15, 23, 42, 0.9);
+      border: 2px solid rgba(255,255,255,0.14);
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      font-size: clamp(1.15rem, 3vw, 2.15rem);
+      font-weight: 900;
+      color: #cbd5e1;
+      transition: transform 0.1s, border-color 0.1s, box-shadow 0.1s, background 0.1s;
+    }
+    .radar-opt .opt-key {
+      font-family: 'Orbitron', monospace;
+      font-size: 0.72em;
+      padding: 4px 10px;
+      border-radius: 8px;
+      background: rgba(255,255,255,0.1);
+      color: var(--muted);
+      flex-shrink: 0;
+    }
+    .radar-opt.scan-active {
+      border-color: var(--cyan);
+      background: rgba(0, 242, 254, 0.22);
+      color: #ffffff;
+      transform: scale(1.03);
+      box-shadow: 0 0 28px rgba(0, 242, 254, 0.55);
+    }
+    .radar-opt.scan-active .opt-key {
+      background: var(--cyan);
+      color: #050811;
+    }
+    .radar-opt.opt-correct {
+      border-color: var(--green) !important;
+      background: rgba(0, 255, 135, 0.28) !important;
+      color: #ffffff !important;
+      box-shadow: 0 0 30px rgba(0, 255, 135, 0.6) !important;
+    }
+    .radar-opt.opt-wrong {
+      border-color: var(--red) !important;
+      background: rgba(255, 0, 85, 0.28) !important;
+      color: #fecdd3 !important;
+      box-shadow: 0 0 26px rgba(255, 0, 85, 0.55) !important;
+    }
+    .vocab-review-box {
+      width: 100%;
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: center;
+      gap: 8px;
+      margin-top: 8px;
+    }
+    .vocab-review-chip {
+      padding: 6px 12px;
+      border-radius: 10px;
+      background: rgba(255, 0, 85, 0.15);
+      border: 1px solid rgba(255, 0, 85, 0.4);
+      color: #fecdd3;
+      font-size: clamp(0.82rem, 1.6vw, 1.02rem);
+      font-weight: 700;
+    }
+
     .hide-ui .floating-toolbar,
     .hide-ui .target-banner {
       opacity: 0;
@@ -574,6 +775,53 @@ const char PAGE_HTML[] PROGMEM = R"rawliteral(
         <span>距離 <strong id="jetpackCurrentScore" style="color:#00ff87; font-size:1.15em;">00000</strong></span>
       </div>
       <canvas id="jetpackCanvas" width="800" height="300" style="width:100%; max-height:64vh; height:auto; background:#070c18; border:2px solid #1e293b; border-radius:14px; box-shadow:0 12px 36px rgba(0,0,0,0.85); touch-action:none; display:block;"></canvas>
+    </div>
+
+    <!-- 視圖 7：⚡ 108 課綱英文單字是非閃電戰 (Word True / False) -->
+    <div id="boxVocabTF" class="vocab-stage">
+      <div class="vocab-ctrl-bar">
+        <button class="vocab-pill" id="btnTfTime" onclick="cycleVocabTime(7)">⏱️ 限時: 45s</button>
+        <button class="vocab-pill" id="btnTfDiff" onclick="cycleVocabDiff()">📈 難度: 🔥 漸進 Lv1→3</button>
+        <button class="vocab-pill" id="btnTfSpeech" onclick="toggleVocabSpeech()">🔊 英文發音: 開</button>
+      </div>
+      <div class="vocab-hud">
+        <div class="vocab-timer" id="tfTimerEl">45.0s</div>
+        <div class="vocab-level-tag" id="tfLevelBadge">📚 載入字庫中...</div>
+        <div class="vocab-score-wrap">✅ <span id="tfScoreEl">0</span> 題 <span id="tfComboEl" style="color:var(--gold); font-size:0.75em;"></span></div>
+      </div>
+      <div class="vocab-card" id="tfCard">
+        <div class="vocab-main-en" id="tfWordEn">WORD BLITZ</div>
+        <div class="vocab-main-zh" id="tfWordZh">108 課綱 2,000 單字是非戰</div>
+        <div class="vocab-feedback-line" id="tfFeedback">配對正確 ✅ 立刻拍按鈕 · 陷阱題 ❌ 忍住別拍！</div>
+        <div class="vocab-review-box" id="tfReviewBox" style="display:none;"></div>
+      </div>
+      <div class="vocab-prog-track"><div class="vocab-prog-fill" id="tfProgFill"></div></div>
+    </div>
+
+    <!-- 視圖 8：🎰 108 課綱英文單字雷達四選一 (Word Radar 4-Choice) -->
+    <div id="boxVocabRadar" class="vocab-stage">
+      <div class="vocab-ctrl-bar">
+        <button class="vocab-pill" id="btnRadarTime" onclick="cycleVocabTime(8)">⏱️ 限時: 60s</button>
+        <button class="vocab-pill" id="btnRadarDir" onclick="cycleRadarDir()">🔤 題型: 英 ➔ 中</button>
+        <button class="vocab-pill" id="btnRadarDiff" onclick="cycleVocabDiff()">📈 難度: 🔥 漸進 Lv1→3</button>
+        <button class="vocab-pill" id="btnRadarSpeech" onclick="toggleVocabSpeech()">🔊 英文發音: 開</button>
+      </div>
+      <div class="vocab-hud">
+        <div class="vocab-timer" id="radarTimerEl">60.0s</div>
+        <div class="vocab-level-tag" id="radarLevelBadge">📚 載入字庫中...</div>
+        <div class="vocab-score-wrap">✅ <span id="radarScoreEl">0</span> 題 <span id="radarComboEl" style="color:var(--gold); font-size:0.75em;"></span></div>
+      </div>
+      <div class="vocab-card" id="radarCard" style="min-height:clamp(110px, 18vh, 165px); padding:16px 24px;">
+        <div class="vocab-main-en" id="radarPrompt" style="font-size:clamp(1.9rem, 5.5vw, 3.8rem);">WORD RADAR</div>
+        <div class="vocab-feedback-line" id="radarFeedback">霓虹光框掃到正確答案的瞬間，猛拍實體大按鈕！</div>
+        <div class="vocab-review-box" id="radarReviewBox" style="display:none;"></div>
+      </div>
+      <div class="radar-grid" id="radarGrid">
+        <div class="radar-opt" id="radarOpt0"><span class="opt-key">A</span><span class="opt-txt">--</span></div>
+        <div class="radar-opt" id="radarOpt1"><span class="opt-key">B</span><span class="opt-txt">--</span></div>
+        <div class="radar-opt" id="radarOpt2"><span class="opt-key">C</span><span class="opt-txt">--</span></div>
+        <div class="radar-opt" id="radarOpt3"><span class="opt-key">D</span><span class="opt-txt">--</span></div>
+      </div>
     </div>
 
     <!-- 定格結算資訊 -->
@@ -704,11 +952,11 @@ const char PAGE_HTML[] PROGMEM = R"rawliteral(
     </div>
   </div>
 
-  <!-- 浮動抽屜 4：七合一遊戲模式快選面板 -->
+  <!-- 浮動抽屜 4：九合一遊戲模式快選面板 -->
   <div class="drawer-overlay" id="modeDrawer" onclick="closeAllDrawers(event)">
     <div class="drawer-content" onclick="event.stopPropagation()" style="max-width:420px;">
       <div class="drawer-header">
-        <div class="drawer-title">🎮 選擇競技遊戲模式 (7合1)</div>
+        <div class="drawer-title">🎮 選擇競技遊戲模式 (9合1)</div>
         <button class="pill-btn" onclick="closeAllDrawers()">✕ 關閉</button>
       </div>
       <div id="modePickerList" style="display:flex; flex-direction:column; gap:10px;"></div>
@@ -732,7 +980,9 @@ const char PAGE_HTML[] PROGMEM = R"rawliteral(
       { id: 3, name: '🦖 經典單鍵小恐龍', desc: '短按小跳、長按大跳，閃避仙人掌與翼龍', hint: '🦖 拍擊實體按鈕 <strong>跳躍閃避障礙物！</strong>', lbKey: 'dino10s_lb', lbTitle: '🦖 恐龍跑酷榜 (Top 5)' },
       { id: 4, name: '🏎️ 懸崖勒馬極限煞車', desc: '第1拍衝刺、第2拍急煞，挑戰 0.0cm 封神', hint: '🏎️ 第 1 拍<strong>油門狂飆</strong>！第 2 拍<strong>死命極限踩煞車！</strong>', lbKey: 'cliff10s_lb', lbTitle: '🏎️ 懸崖車神榜 (Top 5)' },
       { id: 5, name: '🏗️ 極限摩天疊疊樂', desc: '抓準時機拍擊對齊，完美連擊回寬蓋大樓', hint: '🏗️ 精準拍擊落下 <strong>層層堆出最高摩天樓！</strong>', lbKey: 'stacker10s_lb', lbTitle: '🏗️ 摩天大樓榜 (Top 5)' },
-      { id: 6, name: '🚀 噴射背包穿洞', desc: '拍一下往上噴射一小段，輕鬆滑翔穿過洞穴', hint: '🚀 <strong>拍擊按鈕向上噴射</strong> · 滑翔穿梭霓虹洞穴！', lbKey: 'jetpack10s_lb', lbTitle: '🚀 噴射飛俠榜 (Top 5)' }
+      { id: 6, name: '🚀 噴射背包穿洞', desc: '拍一下往上噴射一小段，輕鬆滑翔穿過洞穴', hint: '🚀 <strong>拍擊按鈕向上噴射</strong> · 滑翔穿梭霓虹洞穴！', lbKey: 'jetpack10s_lb', lbTitle: '🚀 噴射飛俠榜 (Top 5)' },
+      { id: 7, name: '⚡ 單字是非閃電戰', desc: '108課綱2000字！配對正確拍按鈕，陷阱忍住別拍', hint: '⚡ <strong>配對正確 ✅ 立刻拍！</strong> 陷阱題 ❌ 忍住別拍！', lbKey: 'vocab_tf_lb', lbTitle: '⚡ 單字是非榜 (Top 5)' },
+      { id: 8, name: '🎰 單字雷達四選一', desc: '108課綱2000字！光框掃到正解瞬間猛拍鎖定', hint: '🎰 <strong>光框掃到正解瞬間猛拍按鈕！</strong>', lbKey: 'vocab_radar_lb', lbTitle: '🎰 單字雷達榜 (Top 5)' }
     ];
     let currentGameMode = 0;
 
@@ -899,18 +1149,21 @@ const char PAGE_HTML[] PROGMEM = R"rawliteral(
       if (cliffLoopId) cancelAnimationFrame(cliffLoopId);
       if (stackerLoopId) cancelAnimationFrame(stackerLoopId);
       if (jetpackLoopId) cancelAnimationFrame(jetpackLoopId);
+      stopVocabLoops();
       jetpackThrust = false;
 
       const m = MODES[mode];
       btnMode.innerHTML = '🎮 模式: ' + m.name;
       targetBanner.innerHTML = m.hint;
-      targetBanner.style.display = (mode === 4) ? 'none' : '';
+      targetBanner.style.display = (mode === 4 || mode === 7 || mode === 8) ? 'none' : '';
       drawerTitle.innerText = m.lbTitle;
 
       const resultOverlay = document.querySelector('.result-overlay');
       const boxCliff = document.getElementById('boxCliff');
       const boxStacker = document.getElementById('boxStacker');
       const boxJetpack = document.getElementById('boxJetpack');
+      const boxVocabTF = document.getElementById('boxVocabTF');
+      const boxVocabRadar = document.getElementById('boxVocabRadar');
 
       boxTimeLord.style.display = 'none';
       boxSingleDigits.style.display = 'none';
@@ -918,6 +1171,8 @@ const char PAGE_HTML[] PROGMEM = R"rawliteral(
       if (boxCliff) boxCliff.style.display = 'none';
       if (boxStacker) boxStacker.style.display = 'none';
       if (boxJetpack) boxJetpack.style.display = 'none';
+      if (boxVocabTF) boxVocabTF.style.display = 'none';
+      if (boxVocabRadar) boxVocabRadar.style.display = 'none';
 
       if (mode === 0) {
         // 模式 0：十秒停秒 (Time Lord)
@@ -953,6 +1208,16 @@ const char PAGE_HTML[] PROGMEM = R"rawliteral(
         if (boxJetpack) boxJetpack.style.display = 'flex';
         resultOverlay.style.display = 'none';
         initJetpackGame();
+      } else if (mode === 7) {
+        // 模式 7：⚡ 108 課綱英文單字是非閃電戰
+        if (boxVocabTF) boxVocabTF.style.display = 'flex';
+        resultOverlay.style.display = 'none';
+        initVocabMode(7);
+      } else if (mode === 8) {
+        // 模式 8：🎰 108 課綱英文單字雷達四選一
+        if (boxVocabRadar) boxVocabRadar.style.display = 'flex';
+        resultOverlay.style.display = 'none';
+        initVocabMode(8);
       }
 
       deltaDisplay.innerText = '--';
@@ -964,6 +1229,8 @@ const char PAGE_HTML[] PROGMEM = R"rawliteral(
                              (mode === 4) ? '<span>🏎️ 第 1 拍起跑狂飆 · 第 2 拍急煞！</span>' :
                              (mode === 5) ? '<span>🏗️ 拍擊實體大按鈕 精準落下堆疊！</span>' :
                              (mode === 6) ? '<span>🚀 拍擊實體大按鈕 向上噴射穿洞！</span>' :
+                             (mode === 7) ? '<span>⚡ 拍擊實體大按鈕 開始 108 課綱單字是非戰！</span>' :
+                             (mode === 8) ? '<span>🎰 拍擊實體大按鈕 開始 108 課綱單字雷達四選一！</span>' :
                              '<span>🔘 拍擊實體大按鈕開始！</span>';
       playTone(700, 'sine', 0.08, 0.25);
     }
@@ -1209,6 +1476,9 @@ const char PAGE_HTML[] PROGMEM = R"rawliteral(
         return;
       } else if (currentGameMode === 6) {
         jetpackPress();
+        return;
+      } else if (currentGameMode === 7 || currentGameMode === 8) {
+        vocabHandleAction();
         return;
       }
       sendButtonTrigger(1);
@@ -1479,6 +1749,11 @@ const char PAGE_HTML[] PROGMEM = R"rawliteral(
       else if (data.type === 'JETPACK_OFF') {
         if (currentGameMode === 6) {
           jetpackRelease();
+        }
+      }
+      else if (data.type === 'VOCAB_BTN') {
+        if (currentGameMode === 7 || currentGameMode === 8) {
+          vocabHandleAction(data.seed);
         }
       }
       else if (data.type === 'WAIT_RESET') {
@@ -1800,6 +2075,9 @@ const char PAGE_HTML[] PROGMEM = R"rawliteral(
       } else if (mode === 6) { // 噴射背包穿洞 (分數越高越好)
         lb.push({ score: p1, rank: p2, timeStr: nowStr });
         lb.sort((a,b) => b.score - a.score);
+      } else if (mode === 7 || mode === 8) { // 英文單字競技 (答對題數越高越好)
+        lb.push({ score: p1, meta: p2, rank: rank, timeStr: nowStr });
+        lb.sort((a,b) => b.score - a.score);
       }
 
       if (lb.length > 5) lb = lb.slice(0, 5);
@@ -1877,6 +2155,14 @@ const char PAGE_HTML[] PROGMEM = R"rawliteral(
               <span style="font-weight:900; color:var(--gold); width:28px;">${medal}</span>
               <span style="font-family:'Orbitron'; font-weight:900; color:var(--cyan);">${r.score} m</span>
               <span style="font-family:'Orbitron'; font-size:0.85rem; color:var(--green);">${r.rank}</span>
+              <span style="font-size:0.75rem; color:var(--muted);">${r.timeStr}</span>
+            </div>`;
+        } else if (currentGameMode === 7 || currentGameMode === 8) {
+          html += `
+            <div class="record-item">
+              <span style="font-weight:900; color:var(--gold); width:28px;">${medal}</span>
+              <span style="font-family:'Orbitron'; font-weight:900; color:var(--green);">${r.score} 題</span>
+              <span style="font-size:0.8rem; color:var(--cyan);">${r.meta || ''}</span>
               <span style="font-size:0.75rem; color:var(--muted);">${r.timeStr}</span>
             </div>`;
         }
@@ -4100,6 +4386,715 @@ const char PAGE_HTML[] PROGMEM = R"rawliteral(
       } else {
         jetpackLoopId = null;
       }
+    }
+
+    // ==========================================================================
+    // 📚 模式 7 & 8：108 課綱 2,000 國中英文單字雙競技引擎
+    //   - 模式 7：⚡ 單字是非閃電戰 (對的拍 / 陷阱忍住)
+    //   - 模式 8：🎰 單字雷達四選一 (掃到正解拍下，支援英➔中 / 中➔英 / 隨機)
+    //   - 支援 30s / 45s / 60s / ♾️ 無限生存 (答到錯為止)
+    //   - 答錯不扣秒、僅不加分並斷 Combo + 亮出正解 + 結算錯題複習
+    // ==========================================================================
+    const VOCAB_FALLBACK = [
+      { lv: 1, w: 'apple', zh: '蘋果' }, { lv: 1, w: 'school', zh: '學校' },
+      { lv: 1, w: 'library', zh: '圖書館' }, { lv: 1, w: 'teacher', zh: '老師' },
+      { lv: 1, w: 'breakfast', zh: '早餐' }, { lv: 1, w: 'friend', zh: '朋友' },
+      { lv: 2, w: 'environment', zh: '環境' }, { lv: 2, w: 'convenient', zh: '方便的' },
+      { lv: 2, w: 'celebrate', zh: '慶祝' }, { lv: 2, w: 'experience', zh: '經驗' },
+      { lv: 3, w: 'volunteer', zh: '志工' }, { lv: 3, w: 'opportunity', zh: '機會' }
+    ];
+
+    let vocabLoaded = false;
+    let vocabLoading = false;
+    let vocabPool = { 1: [], 2: [], 3: [], all: [] };
+
+    const VOCAB_TIME_OPTIONS = [30, 45, 60, 0]; // 0 = 無限生存 (答到錯為止)
+    const vocabTimeConfig = { 7: 45, 8: 60 };
+    const VOCAB_DIFF_OPTIONS = ['AUTO', '1', '2', '3'];
+    let vocabDiffMode = 'AUTO';
+    const RADAR_DIR_OPTIONS = ['EN2ZH', 'ZH2EN', 'RAND'];
+    let radarDirMode = 'EN2ZH';
+    let vocabSpeechOn = true;
+
+    let vocabState = 'READY'; // READY | PLAYING | OVER
+    let vocabLoopId = null;
+    let vocabNextTimer = null;
+    let vocabLocked = false;
+    let vocabOverTime = 0;
+    let vocabStartTime = 0;
+    let vocabScore = 0;
+    let vocabAttempts = 0;
+    let vocabCombo = 0;
+    let vocabMaxCombo = 0;
+    let vocabMistakes = [];
+    let vocabUsedSet = new Set();
+    let vocabRng = Math.random;
+
+    // 模式 7 專用狀態
+    let tfCurWord = null;
+    let tfShownZh = '';
+    let tfIsMatch = true;
+    let tfQStartTime = 0;
+    let tfQDurationMs = 2500;
+
+    // 模式 8 專用狀態
+    let radarCurWord = null;
+    let radarDirActual = 'EN2ZH';
+    let radarOptions = [];
+    let radarCorrectIdx = 0;
+    let radarScanIdx = 0;
+    let radarLastStepTime = 0;
+    let radarStepMs = 760;
+    let radarQStartTime = 0;
+
+    function createSeededRng(seed) {
+      let a = (seed >>> 0) || 123456789;
+      return function() {
+        a |= 0;
+        a = (a + 0x6D2B79F5) | 0;
+        let t = Math.imul(a ^ (a >>> 15), 1 | a);
+        t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+        return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+      };
+    }
+
+    function parseVocabText(txt) {
+      const p1 = [], p2 = [], p3 = [], all = [];
+      const lines = txt.split(/\r?\n/);
+      for (let i = 0; i < lines.length; i++) {
+        const line = lines[i].trim();
+        if (!line) continue;
+        const parts = line.split('|');
+        if (parts.length < 3) continue;
+        const lv = parseInt(parts[0], 10) || 1;
+        const w = parts[1].trim();
+        const zh = parts[2].trim();
+        if (!w || !zh) continue;
+        const item = { lv: lv, w: w, zh: zh };
+        all.push(item);
+        if (lv === 1) p1.push(item);
+        else if (lv === 2) p2.push(item);
+        else p3.push(item);
+      }
+      if (all.length >= 20) {
+        vocabPool = { 1: p1, 2: p2, 3: p3, all: all };
+        vocabLoaded = true;
+      }
+    }
+
+    function ensureVocabLoaded(cb) {
+      if (vocabLoaded) {
+        if (cb) cb();
+        return;
+      }
+      // 先載入內建保底字庫避免空白
+      if (vocabPool.all.length === 0) {
+        vocabPool = {
+          1: VOCAB_FALLBACK.filter(x => x.lv === 1),
+          2: VOCAB_FALLBACK.filter(x => x.lv === 2),
+          3: VOCAB_FALLBACK.filter(x => x.lv === 3),
+          all: VOCAB_FALLBACK.slice()
+        };
+      }
+      if (vocabLoading) return;
+      vocabLoading = true;
+      fetch('/api/vocab')
+        .then(r => r.text())
+        .then(txt => {
+          parseVocabText(txt);
+          vocabLoading = false;
+          updateVocabControlLabels();
+          if (cb) cb();
+        })
+        .catch(() => {
+          vocabLoading = false;
+          updateVocabControlLabels();
+        });
+    }
+
+    function speakEnglishWord(word) {
+      if (!soundEnabled || !vocabSpeechOn || !word) return;
+      try {
+        if (window.speechSynthesis) {
+          window.speechSynthesis.cancel();
+          const u = new SpeechSynthesisUtterance(word);
+          u.lang = 'en-US';
+          u.rate = 0.95;
+          window.speechSynthesis.speak(u);
+        }
+      } catch (e) {}
+    }
+
+    function stopVocabLoops() {
+      if (vocabLoopId) { cancelAnimationFrame(vocabLoopId); vocabLoopId = null; }
+      if (vocabNextTimer) { clearTimeout(vocabNextTimer); vocabNextTimer = null; }
+      vocabLocked = false;
+    }
+
+    function getVocabTimeLabel(sec) {
+      return sec === 0 ? '♾️ 無限生存' : (sec + 's');
+    }
+
+    function getVocabDiffLabel(diff) {
+      if (diff === 'AUTO') return '🔥 漸進 Lv1→3';
+      if (diff === '1') return '★ Lv.1 基礎';
+      if (diff === '2') return '★★ Lv.2 核心';
+      return '★★★ Lv.3 進階';
+    }
+
+    function getRadarDirLabel(dir) {
+      if (dir === 'EN2ZH') return '英 ➔ 中';
+      if (dir === 'ZH2EN') return '中 ➔ 英';
+      return '🔀 中英隨機';
+    }
+
+    function getCurrentAdaptiveLevel() {
+      if (vocabDiffMode === '1') return 1;
+      if (vocabDiffMode === '2') return 2;
+      if (vocabDiffMode === '3') return 3;
+      // 🔥 自動由簡入難漸進難度
+      if (vocabScore < 4) return 1;
+      if (vocabScore < 10) return (vocabRng() < 0.35) ? 1 : 2;
+      if (vocabScore < 17) return (vocabRng() < 0.45) ? 2 : 3;
+      return (vocabRng() < 0.2) ? 2 : 3;
+    }
+
+    function getLevelBadgeText(lv) {
+      if (lv === 1) return '★ Lv.1 基礎字';
+      if (lv === 2) return '★★ Lv.2 核心字';
+      return '★★★ Lv.3 會考2000字';
+    }
+
+    function getVocabRank(score) {
+      if (score >= 25) return '英語戰神 (GODLIKE!)';
+      if (score >= 18) return '會考滿分王 (MASTER)';
+      if (score >= 12) return '單字達人 (PRO)';
+      if (score >= 6)  return '穩定累積 (GOOD)';
+      return '暖身新手 (ROOKIE)';
+    }
+
+    function pickVocabWord(targetLv) {
+      let pool = vocabPool[targetLv];
+      if (!pool || pool.length === 0) pool = vocabPool.all;
+      if (!pool || pool.length === 0) return VOCAB_FALLBACK[0];
+      for (let tries = 0; tries < 25; tries++) {
+        const cand = pool[Math.floor(vocabRng() * pool.length)];
+        if (!vocabUsedSet.has(cand.w)) {
+          vocabUsedSet.add(cand.w);
+          return cand;
+        }
+      }
+      // 若該池已抽滿則清掉重抽
+      vocabUsedSet.clear();
+      const cand = pool[Math.floor(vocabRng() * pool.length)];
+      vocabUsedSet.add(cand.w);
+      return cand;
+    }
+
+    function pickDistractorWords(correctItem, count, targetLv) {
+      let pool = vocabPool[targetLv];
+      if (!pool || pool.length < count + 2) pool = vocabPool.all;
+      const picked = [];
+      const usedW = new Set([correctItem.w]);
+      const usedZh = new Set([correctItem.zh]);
+      let guard = 0;
+      while (picked.length < count && guard < 120) {
+        guard++;
+        const cand = pool[Math.floor(vocabRng() * pool.length)];
+        if (!usedW.has(cand.w) && !usedZh.has(cand.zh)) {
+          usedW.add(cand.w);
+          usedZh.add(cand.zh);
+          picked.push(cand);
+        }
+      }
+      // 若同難度不夠，從全庫補齊
+      while (picked.length < count && vocabPool.all.length > picked.length + 1) {
+        const cand = vocabPool.all[Math.floor(vocabRng() * vocabPool.all.length)];
+        if (!usedW.has(cand.w) && !usedZh.has(cand.zh)) {
+          usedW.add(cand.w);
+          usedZh.add(cand.zh);
+          picked.push(cand);
+        } else break;
+      }
+      return picked;
+    }
+
+    function updateVocabControlLabels() {
+      const t7 = vocabTimeConfig[7];
+      const t8 = vocabTimeConfig[8];
+      const bTfTime = document.getElementById('btnTfTime');
+      const bRdTime = document.getElementById('btnRadarTime');
+      if (bTfTime) {
+        bTfTime.innerText = '⏱️ 模式: ' + getVocabTimeLabel(t7);
+        bTfTime.classList.toggle('endless-on', t7 === 0);
+      }
+      if (bRdTime) {
+        bRdTime.innerText = '⏱️ 模式: ' + getVocabTimeLabel(t8);
+        bRdTime.classList.toggle('endless-on', t8 === 0);
+      }
+      const dLbl = '📈 難度: ' + getVocabDiffLabel(vocabDiffMode);
+      const bTfDiff = document.getElementById('btnTfDiff');
+      const bRdDiff = document.getElementById('btnRadarDiff');
+      if (bTfDiff) bTfDiff.innerText = dLbl;
+      if (bRdDiff) bRdDiff.innerText = dLbl;
+
+      const bDir = document.getElementById('btnRadarDir');
+      if (bDir) bDir.innerText = '🔤 題型: ' + getRadarDirLabel(radarDirMode);
+
+      const sLbl = vocabSpeechOn ? '🔊 英文發音: 開' : '🔇 英文發音: 關';
+      const bTfSp = document.getElementById('btnTfSpeech');
+      const bRdSp = document.getElementById('btnRadarSpeech');
+      if (bTfSp) bTfSp.innerText = sLbl;
+      if (bRdSp) bRdSp.innerText = sLbl;
+
+      const countTxt = vocabLoaded ? `📚 108課綱 ${vocabPool.all.length} 字就緒` : '📚 載入 2,000 字庫中...';
+      if (vocabState === 'READY') {
+        const tfLv = document.getElementById('tfLevelBadge');
+        const rdLv = document.getElementById('radarLevelBadge');
+        if (tfLv) tfLv.innerText = countTxt;
+        if (rdLv) rdLv.innerText = countTxt;
+        const tfTimer = document.getElementById('tfTimerEl');
+        const rdTimer = document.getElementById('radarTimerEl');
+        if (tfTimer) {
+          tfTimer.className = 'vocab-timer';
+          tfTimer.innerText = t7 === 0 ? '♾️ 生存' : (t7.toFixed(1) + 's');
+        }
+        if (rdTimer) {
+          rdTimer.className = 'vocab-timer';
+          rdTimer.innerText = t8 === 0 ? '♾️ 生存' : (t8.toFixed(1) + 's');
+        }
+      }
+    }
+
+    function cycleVocabTime(mode) {
+      if (!isHostUnlocked) {
+        showToast('🔒 觀賽模式保護中，請先解鎖主控權限！');
+        return;
+      }
+      if (vocabState === 'PLAYING') {
+        showToast('⏳ 本局進行中，結束後即可切換秒數模式！');
+        return;
+      }
+      const cur = vocabTimeConfig[mode];
+      const idx = VOCAB_TIME_OPTIONS.indexOf(cur);
+      vocabTimeConfig[mode] = VOCAB_TIME_OPTIONS[(idx + 1) % VOCAB_TIME_OPTIONS.length];
+      updateVocabControlLabels();
+      playTone(880, 'sine', 0.05, 0.25);
+    }
+
+    function cycleVocabDiff() {
+      if (!isHostUnlocked) {
+        showToast('🔒 觀賽模式保護中，請先解鎖主控權限！');
+        return;
+      }
+      const idx = VOCAB_DIFF_OPTIONS.indexOf(vocabDiffMode);
+      vocabDiffMode = VOCAB_DIFF_OPTIONS[(idx + 1) % VOCAB_DIFF_OPTIONS.length];
+      updateVocabControlLabels();
+      playTone(960, 'sine', 0.05, 0.25);
+    }
+
+    function cycleRadarDir() {
+      if (!isHostUnlocked) {
+        showToast('🔒 觀賽模式保護中，請先解鎖主控權限！');
+        return;
+      }
+      const idx = RADAR_DIR_OPTIONS.indexOf(radarDirMode);
+      radarDirMode = RADAR_DIR_OPTIONS[(idx + 1) % RADAR_DIR_OPTIONS.length];
+      updateVocabControlLabels();
+      playTone(1040, 'sine', 0.05, 0.25);
+    }
+
+    function toggleVocabSpeech() {
+      vocabSpeechOn = !vocabSpeechOn;
+      updateVocabControlLabels();
+      playTone(vocabSpeechOn ? 1100 : 520, 'sine', 0.05, 0.25);
+    }
+
+    function initVocabMode(mode) {
+      stopVocabLoops();
+      vocabState = 'READY';
+      vocabScore = 0;
+      vocabAttempts = 0;
+      vocabCombo = 0;
+      vocabMaxCombo = 0;
+      vocabMistakes = [];
+      vocabUsedSet.clear();
+
+      if (mode === 7) {
+        const card = document.getElementById('tfCard');
+        if (card) card.className = 'vocab-card';
+        document.getElementById('tfWordEn').innerText = 'WORD BLITZ';
+        document.getElementById('tfWordZh').innerText = '108 課綱 2,000 字是非戰';
+        document.getElementById('tfFeedback').innerText = '配對正確 ✅ 立刻拍按鈕 · 陷阱題 ❌ 忍住別拍！';
+        document.getElementById('tfFeedback').style.color = 'var(--cyan)';
+        document.getElementById('tfReviewBox').style.display = 'none';
+        document.getElementById('tfScoreEl').innerText = '0';
+        document.getElementById('tfComboEl').innerText = '';
+        document.getElementById('tfProgFill').style.transform = 'scaleX(1)';
+      } else if (mode === 8) {
+        const card = document.getElementById('radarCard');
+        if (card) card.className = 'vocab-card';
+        document.getElementById('radarPrompt').innerText = 'WORD RADAR';
+        document.getElementById('radarFeedback').innerText = '霓虹光框掃到正確答案瞬間，猛拍實體大按鈕！';
+        document.getElementById('radarFeedback').style.color = 'var(--cyan)';
+        document.getElementById('radarReviewBox').style.display = 'none';
+        document.getElementById('radarScoreEl').innerText = '0';
+        document.getElementById('radarComboEl').innerText = '';
+        for (let i = 0; i < 4; i++) {
+          const el = document.getElementById('radarOpt' + i);
+          if (el) {
+            el.className = 'radar-opt';
+            const txt = el.querySelector('.opt-txt');
+            if (txt) txt.innerText = '--';
+          }
+        }
+      }
+      updateVocabControlLabels();
+      ensureVocabLoaded(() => updateVocabControlLabels());
+    }
+
+    function startVocabRound(seed) {
+      stopVocabLoops();
+      vocabRng = createSeededRng(seed || Math.floor(Math.random() * 2147483647));
+      vocabState = 'PLAYING';
+      vocabLocked = false;
+      vocabStartTime = performance.now();
+      vocabScore = 0;
+      vocabAttempts = 0;
+      vocabCombo = 0;
+      vocabMaxCombo = 0;
+      vocabMistakes = [];
+      vocabUsedSet.clear();
+
+      if (currentGameMode === 7) {
+        document.getElementById('tfReviewBox').style.display = 'none';
+        document.getElementById('tfScoreEl').innerText = '0';
+        document.getElementById('tfComboEl').innerText = '';
+        bottomHint.className = 'bottom-hint';
+        bottomHint.innerHTML = '<span>⚡ 配對正確立刻拍！陷阱題忍住別拍！</span>';
+        nextTfQuestion();
+      } else if (currentGameMode === 8) {
+        document.getElementById('radarReviewBox').style.display = 'none';
+        document.getElementById('radarScoreEl').innerText = '0';
+        document.getElementById('radarComboEl').innerText = '';
+        bottomHint.className = 'bottom-hint';
+        bottomHint.innerHTML = '<span>🎰 光框掃到正解瞬間猛拍實體按鈕！</span>';
+        nextRadarQuestion();
+      }
+      playTone(880, 'triangle', 0.08, 0.35);
+      vocabLoop();
+    }
+
+    function recordVocabMistake(wordObj) {
+      if (!wordObj) return;
+      if (!vocabMistakes.some(m => m.w === wordObj.w)) {
+        vocabMistakes.push({ w: wordObj.w, zh: wordObj.zh });
+      }
+    }
+
+    function updateVocabScoreUI() {
+      const scoreId = (currentGameMode === 7) ? 'tfScoreEl' : 'radarScoreEl';
+      const comboId = (currentGameMode === 7) ? 'tfComboEl' : 'radarComboEl';
+      const sEl = document.getElementById(scoreId);
+      const cEl = document.getElementById(comboId);
+      if (sEl) sEl.innerText = String(vocabScore);
+      if (cEl) cEl.innerText = vocabCombo >= 2 ? `🔥x${vocabCombo}` : '';
+    }
+
+    // ---- 模式 7：⚡ 單字是非閃電戰 ----
+    function nextTfQuestion() {
+      if (vocabState !== 'PLAYING' || currentGameMode !== 7) return;
+      vocabLocked = false;
+      const lv = getCurrentAdaptiveLevel();
+      tfCurWord = pickVocabWord(lv);
+      // 約 55% 正確配對、45% 陷阱配對
+      tfIsMatch = (vocabRng() < 0.55);
+      if (tfIsMatch) {
+        tfShownZh = tfCurWord.zh;
+        tfQDurationMs = (lv === 1) ? 2700 : (lv === 2) ? 2450 : 2200;
+      } else {
+        const fake = pickDistractorWords(tfCurWord, 1, lv)[0] || VOCAB_FALLBACK[0];
+        tfShownZh = fake.zh;
+        // 陷阱題倒數稍俐落，忍住不拍不拖戲
+        tfQDurationMs = (lv === 1) ? 2150 : (lv === 2) ? 1950 : 1800;
+      }
+      tfQStartTime = performance.now();
+
+      const card = document.getElementById('tfCard');
+      if (card) card.className = 'vocab-card';
+      document.getElementById('tfLevelBadge').innerText = getLevelBadgeText(lv);
+      document.getElementById('tfWordEn').innerText = tfCurWord.w;
+      document.getElementById('tfWordZh').innerText = tfShownZh;
+      const fb = document.getElementById('tfFeedback');
+      fb.innerText = '對就拍按鈕 ✅  ｜  錯就忍住 ❌';
+      fb.style.color = '#94a3b8';
+      speakEnglishWord(tfCurWord.w);
+    }
+
+    function resolveTfAnswer(pressed) {
+      if (vocabLocked || vocabState !== 'PLAYING') return;
+      vocabLocked = true;
+      vocabAttempts++;
+      const card = document.getElementById('tfCard');
+      const fb = document.getElementById('tfFeedback');
+      const isEndless = (vocabTimeConfig[7] === 0);
+      const isCorrect = (pressed === tfIsMatch);
+
+      if (isCorrect) {
+        vocabScore++;
+        vocabCombo++;
+        if (vocabCombo > vocabMaxCombo) vocabMaxCombo = vocabCombo;
+        updateVocabScoreUI();
+        if (card) card.className = 'vocab-card flash-ok';
+        fb.innerText = tfIsMatch ? '✅ 精準命中！+1 題' : `✅ 成功識破陷阱！(正解：${tfCurWord.zh}) +1 題`;
+        fb.style.color = 'var(--green)';
+        playTone(900 + Math.min(vocabCombo * 55, 700), 'triangle', 0.09, 0.35);
+        vocabNextTimer = setTimeout(nextTfQuestion, tfIsMatch ? 280 : 480);
+      } else {
+        // 答錯：不加分 + 斷 Combo + 不扣秒（若為無限生存則結束！）
+        vocabCombo = 0;
+        updateVocabScoreUI();
+        recordVocabMistake(tfCurWord);
+        if (card) card.className = 'vocab-card flash-bad';
+        fb.innerText = pressed
+          ? `❌ 掉進陷阱！正確意思：${tfCurWord.w} = ${tfCurWord.zh}`
+          : `❌ 漏拍了！正確意思：${tfCurWord.w} = ${tfCurWord.zh}`;
+        fb.style.color = '#fca5a5';
+        playTone(210, 'sawtooth', 0.2, 0.45);
+        document.body.classList.add('screen-shake');
+        setTimeout(() => document.body.classList.remove('screen-shake'), 260);
+        vocabNextTimer = setTimeout(() => {
+          if (isEndless) finishVocabRound(true);
+          else nextTfQuestion();
+        }, isEndless ? 900 : 780);
+      }
+    }
+
+    // ---- 模式 8：🎰 單字雷達四選一 ----
+    function nextRadarQuestion() {
+      if (vocabState !== 'PLAYING' || currentGameMode !== 8) return;
+      vocabLocked = false;
+      const lv = getCurrentAdaptiveLevel();
+      radarCurWord = pickVocabWord(lv);
+      const distractors = pickDistractorWords(radarCurWord, 3, lv);
+
+      if (radarDirMode === 'RAND') {
+        radarDirActual = (vocabRng() < 0.5) ? 'EN2ZH' : 'ZH2EN';
+      } else {
+        radarDirActual = radarDirMode;
+      }
+
+      // 洗牌 4 個選項
+      const opts = [radarCurWord, ...distractors];
+      for (let i = opts.length - 1; i > 0; i--) {
+        const j = Math.floor(vocabRng() * (i + 1));
+        const tmp = opts[i]; opts[i] = opts[j]; opts[j] = tmp;
+      }
+      radarOptions = opts;
+      radarCorrectIdx = opts.findIndex(x => x.w === radarCurWord.w);
+      radarScanIdx = 0;
+      radarStepMs = (lv === 1) ? 780 : (lv === 2) ? 680 : 580;
+      radarLastStepTime = performance.now();
+      radarQStartTime = radarLastStepTime;
+
+      const card = document.getElementById('radarCard');
+      if (card) card.className = 'vocab-card';
+      document.getElementById('radarLevelBadge').innerText = getLevelBadgeText(lv);
+      document.getElementById('radarPrompt').innerText = (radarDirActual === 'EN2ZH') ? radarCurWord.w : radarCurWord.zh;
+      const fb = document.getElementById('radarFeedback');
+      fb.innerText = (radarDirActual === 'EN2ZH') ? '選出正確【中文意思】！' : '選出正確【英文單字】！';
+      fb.style.color = '#94a3b8';
+
+      for (let i = 0; i < 4; i++) {
+        const el = document.getElementById('radarOpt' + i);
+        if (el) {
+          el.className = (i === 0) ? 'radar-opt scan-active' : 'radar-opt';
+          const txt = el.querySelector('.opt-txt');
+          if (txt) txt.innerText = (radarDirActual === 'EN2ZH') ? opts[i].zh : opts[i].w;
+        }
+      }
+
+      // 英➔中 時出題即朗讀英文；中➔英 時等答完再朗讀避免破梗！
+      if (radarDirActual === 'EN2ZH') {
+        speakEnglishWord(radarCurWord.w);
+      }
+    }
+
+    function resolveRadarAnswer() {
+      if (vocabLocked || vocabState !== 'PLAYING') return;
+      if (performance.now() - radarQStartTime < 150) return; // 防上題殘留連拍誤選 A
+      vocabLocked = true;
+      vocabAttempts++;
+
+      const pickedIdx = radarScanIdx;
+      const isCorrect = (pickedIdx === radarCorrectIdx);
+      const isEndless = (vocabTimeConfig[8] === 0);
+      const card = document.getElementById('radarCard');
+      const fb = document.getElementById('radarFeedback');
+
+      for (let i = 0; i < 4; i++) {
+        const el = document.getElementById('radarOpt' + i);
+        if (!el) continue;
+        el.classList.remove('scan-active');
+        if (i === radarCorrectIdx) el.classList.add('opt-correct');
+        else if (i === pickedIdx && !isCorrect) el.classList.add('opt-wrong');
+      }
+
+      if (radarDirActual === 'ZH2EN') {
+        speakEnglishWord(radarCurWord.w);
+      }
+
+      if (isCorrect) {
+        vocabScore++;
+        vocabCombo++;
+        if (vocabCombo > vocabMaxCombo) vocabMaxCombo = vocabCombo;
+        updateVocabScoreUI();
+        if (card) card.className = 'vocab-card flash-ok';
+        fb.innerText = `✅ 答對！${radarCurWord.w} = ${radarCurWord.zh} (+1 題)`;
+        fb.style.color = 'var(--green)';
+        playTone(900 + Math.min(vocabCombo * 55, 700), 'triangle', 0.09, 0.35);
+        vocabNextTimer = setTimeout(nextRadarQuestion, 340);
+      } else {
+        // 答錯：不加分 + 斷 Combo + 不扣秒（若為無限生存則結束！）
+        vocabCombo = 0;
+        updateVocabScoreUI();
+        recordVocabMistake(radarCurWord);
+        if (card) card.className = 'vocab-card flash-bad';
+        fb.innerText = `❌ 正解：${radarCurWord.w} = ${radarCurWord.zh}`;
+        fb.style.color = '#fca5a5';
+        playTone(210, 'sawtooth', 0.2, 0.45);
+        document.body.classList.add('screen-shake');
+        setTimeout(() => document.body.classList.remove('screen-shake'), 260);
+        vocabNextTimer = setTimeout(() => {
+          if (isEndless) finishVocabRound(true);
+          else nextRadarQuestion();
+        }, isEndless ? 950 : 820);
+      }
+    }
+
+    function finishVocabRound(endedByMistake) {
+      stopVocabLoops();
+      vocabState = 'OVER';
+      vocabOverTime = performance.now();
+
+      const acc = vocabAttempts > 0 ? Math.round((vocabScore / vocabAttempts) * 100) : 0;
+      const rank = getVocabRank(vocabScore);
+      const timeSec = vocabTimeConfig[currentGameMode];
+      const modeLabel = (timeSec === 0) ? '♾️生存' : `${timeSec}s`;
+      const metaStr = `${modeLabel} · ${acc}% · 🔥x${vocabMaxCombo}`;
+
+      if (vocabScore > 0) {
+        addRecord(currentGameMode, vocabScore, metaStr, rank);
+      }
+
+      const isMode7 = (currentGameMode === 7);
+      const card = document.getElementById(isMode7 ? 'tfCard' : 'radarCard');
+      const titleEl = document.getElementById(isMode7 ? 'tfWordEn' : 'radarPrompt');
+      const subEl = isMode7 ? document.getElementById('tfWordZh') : null;
+      const fbEl = document.getElementById(isMode7 ? 'tfFeedback' : 'radarFeedback');
+      const revBox = document.getElementById(isMode7 ? 'tfReviewBox' : 'radarReviewBox');
+
+      if (card) card.className = 'vocab-card flash-ok';
+      if (titleEl) {
+        titleEl.innerText = endedByMistake ? `💀 生存止步：${vocabScore} 題` : `🏆 結算：答對 ${vocabScore} 題`;
+      }
+      if (subEl) {
+        subEl.innerText = `${rank} · 正確率 ${acc}%`;
+      }
+      if (fbEl) {
+        fbEl.innerText = `模式：${getVocabTimeLabel(timeSec)} ｜ 最高連擊 🔥x${vocabMaxCombo} ｜ 正確率 ${acc}%`;
+        fbEl.style.color = 'var(--gold)';
+      }
+
+      if (revBox) {
+        revBox.style.display = 'flex';
+        if (vocabMistakes.length === 0) {
+          revBox.innerHTML = '<span class="vocab-review-chip" style="background:rgba(0,255,135,0.16); border-color:var(--green); color:var(--green);">💯 本局零失誤！完美通關！</span>';
+        } else {
+          const list = vocabMistakes.slice(0, 6);
+          revBox.innerHTML = list.map(m => `<span class="vocab-review-chip">📝 ${m.w} = ${m.zh}</span>`).join('');
+        }
+      }
+
+      if (vocabScore >= 12) {
+        triggerCelebrationFX('perfect');
+        playFanfare();
+      } else {
+        triggerCelebrationFX('godlike');
+        playTone(784, 'triangle', 0.22, 0.4);
+      }
+      bottomHint.className = 'bottom-hint wait-reset';
+      bottomHint.innerHTML = `<span>📚 答對 ${vocabScore} 題 (${rank})！拍擊實體按鈕再挑戰一局！</span>`;
+    }
+
+    function vocabHandleAction(seed) {
+      if (currentGameMode !== 7 && currentGameMode !== 8) return;
+      if (vocabState === 'READY') {
+        startVocabRound(seed);
+        return;
+      }
+      if (vocabState === 'OVER') {
+        if (performance.now() - vocabOverTime < 650) return;
+        startVocabRound(seed);
+        return;
+      }
+      if (vocabState === 'PLAYING') {
+        if (currentGameMode === 7) resolveTfAnswer(true);
+        else if (currentGameMode === 8) resolveRadarAnswer();
+      }
+    }
+
+    function vocabLoop() {
+      if (vocabState !== 'PLAYING' || (currentGameMode !== 7 && currentGameMode !== 8)) {
+        vocabLoopId = null;
+        return;
+      }
+      const now = performance.now();
+      const timeSec = vocabTimeConfig[currentGameMode];
+      const timerEl = document.getElementById(currentGameMode === 7 ? 'tfTimerEl' : 'radarTimerEl');
+
+      if (timeSec > 0) {
+        const remainMs = Math.max(0, timeSec * 1000 - (now - vocabStartTime));
+        if (timerEl) {
+          timerEl.innerText = (remainMs / 1000).toFixed(1) + 's';
+          timerEl.className = remainMs <= 5000 ? 'vocab-timer crit' : remainMs <= 10000 ? 'vocab-timer warn' : 'vocab-timer';
+        }
+        if (remainMs <= 0) {
+          finishVocabRound(false);
+          return;
+        }
+      } else {
+        const elapsedSec = (now - vocabStartTime) / 1000;
+        if (timerEl) {
+          timerEl.innerText = '♾️ ' + elapsedSec.toFixed(1) + 's';
+          timerEl.className = 'vocab-timer';
+        }
+      }
+
+      if (currentGameMode === 7 && !vocabLocked) {
+        const qElapsed = now - tfQStartTime;
+        const pct = Math.max(0, 1 - qElapsed / tfQDurationMs);
+        const bar = document.getElementById('tfProgFill');
+        if (bar) {
+          bar.style.transform = `scaleX(${pct})`;
+          bar.style.background = pct < 0.3 ? 'linear-gradient(90deg, #ff0055, #ff7b00)' : 'linear-gradient(90deg, #00ff87, #00f2fe)';
+        }
+        if (qElapsed >= tfQDurationMs) {
+          resolveTfAnswer(false); // 倒數結束未拍
+        }
+      } else if (currentGameMode === 8 && !vocabLocked) {
+        if (now - radarLastStepTime >= radarStepMs) {
+          radarLastStepTime = now;
+          radarScanIdx = (radarScanIdx + 1) % 4;
+          for (let i = 0; i < 4; i++) {
+            const el = document.getElementById('radarOpt' + i);
+            if (el) el.classList.toggle('scan-active', i === radarScanIdx);
+          }
+          playTone(460 + radarScanIdx * 65, 'sine', 0.025, 0.09);
+        }
+      }
+
+      vocabLoopId = requestAnimationFrame(vocabLoop);
     }
 
     let sseSource = null;

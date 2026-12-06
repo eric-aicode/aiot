@@ -37,6 +37,7 @@
   ================================================================================
 */
 
+#include "vocab_2000.h"
 #include "webpage.h"
 #include <Arduino.h>
 #include <DNSServer.h>
@@ -82,7 +83,9 @@ enum GameMode {
   MODE_DINO = 3,         // 遊戲 4：經典離線小恐龍 (Chrome T-Rex 跳躍跑酷)
   MODE_CLIFF = 4,        // 遊戲 5：懸崖勒馬極限煞車 (第 1 拍起跑、第 2 拍極限死剎)
   MODE_STACKER = 5,      // 遊戲 6：極限摩天疊疊樂 (Tower Stacker 精準堆疊)
-  MODE_JETPACK = 6       // 遊戲 7：噴射背包穿洞 (Jetpack Cave 按住點火/放開下墜)
+  MODE_JETPACK = 6,      // 遊戲 7：噴射背包穿洞 (Jetpack Cave 拍擊推進)
+  MODE_VOCAB_TF = 7,     // 遊戲 8：108課綱單字是非閃電戰 (對的拍/錯的忍住)
+  MODE_VOCAB_RADAR = 8   // 遊戲 9：108課綱單字雷達四選一 (掃到正解拍下)
 };
 GameMode currentGameMode = MODE_TIME_LORD;
 
@@ -539,6 +542,21 @@ void handleActionTrigger() {
     broadcastSSE("{\"type\":\"JETPACK_ON\"}");
     Serial.println("[JETPACK] 按下按鈕！噴射背包點火上升 (ON)！");
   }
+  // ---------------- 模式 7 & 8：108課綱英文單字雙競技 ----------------
+  else if (currentGameMode == MODE_VOCAB_TF ||
+           currentGameMode == MODE_VOCAB_RADAR) {
+    playAsyncTone(1080, 32);
+    uint32_t seed =
+        (uint32_t)((micros() ^ ESP.getCycleCount() ^ random(1, 999999)) &
+                   0x7FFFFFFF);
+    if (seed == 0)
+      seed = 12345;
+    String json = "{\"type\":\"VOCAB_BTN\",\"mode\":" +
+                  String(currentGameMode) + ",\"seed\":" + String(seed) + "}";
+    broadcastSSE(json);
+    Serial.printf("[VOCAB] 拍擊按鈕！(模式 %d, seed=%lu)\n", currentGameMode,
+                  (unsigned long)seed);
+  }
 }
 
 // --------------------------- Web 路由處理 ---------------------------
@@ -569,10 +587,15 @@ void handleVirtualButton() {
   server.send(200, "text/plain", "OK");
 }
 
+void handleVocabData() {
+  server.sendHeader("Cache-Control", "public, max-age=86400");
+  server.send_P(200, "text/plain; charset=utf-8", VOCAB_2000_DATA);
+}
+
 void handleSetMode() {
   if (server.hasArg("set")) {
     int m = server.arg("set").toInt();
-    if (m >= 0 && m <= 6) {
+    if (m >= 0 && m <= 8) {
       currentGameMode = (GameMode)m;
     }
     currentState = STATE_READY;
@@ -581,8 +604,9 @@ void handleSetMode() {
     String json =
         "{\"type\":\"RESET\",\"mode\":" + String(currentGameMode) + "}";
     broadcastSSE(json);
-    const char *modeNames[] = {"十秒停秒", "十秒手速", "閃電對決", "離線小恐龍",
-                               "懸崖勒馬", "摩天疊疊樂", "噴射背包"};
+    const char *modeNames[] = {"十秒停秒", "十秒手速", "閃電對決",
+                               "離線小恐龍", "懸崖勒馬", "摩天疊疊樂",
+                               "噴射背包", "單字是非戰", "單字雷達四選一"};
     Serial.printf("[GAME] 切換模式為: %s\n", modeNames[currentGameMode]);
   }
   server.send(200, "application/json",
@@ -981,6 +1005,7 @@ void setup() {
 
   server.on("/", HTTP_GET, handleRoot);
   server.on("/events", HTTP_GET, handleSSE);
+  server.on("/api/vocab", HTTP_GET, handleVocabData);
   server.on("/api/button", HTTP_POST, handleVirtualButton);
   server.on("/api/mode", HTTP_POST, handleSetMode);
   server.on("/api/mode", HTTP_GET, []() {
@@ -1206,7 +1231,7 @@ void loop() {
     // 秒強制切換至下一模式並歸零，手速狂拍期間因快速放開絕不誤觸）
     if (!longPressTriggered && (now - btnPressStartTime >= 1800)) {
       longPressTriggered = true;
-      int nextMode = ((int)currentGameMode + 1) % 7;
+      int nextMode = ((int)currentGameMode + 1) % 9;
       currentGameMode = (GameMode)nextMode;
       currentState = STATE_READY;
       tapperHits = 0;
@@ -1223,7 +1248,7 @@ void loop() {
 
       const char *modeNames[] = {"十秒停秒", "十秒手速", "閃電對決",
                                  "離線小恐龍", "懸崖勒馬", "摩天疊疊樂",
-                                 "噴射背包"};
+                                 "噴射背包", "單字是非戰", "單字雷達四選一"};
       Serial.printf("[BUTTON] 實體按鈕長按 1.8s 切換模式為: %s\n",
                     modeNames[currentGameMode]);
     }
