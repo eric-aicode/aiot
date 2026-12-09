@@ -780,6 +780,9 @@
       <button class="pill-btn" id="batBadge" style="display:none; font-family:'Orbitron', monospace;" onclick="showBatteryToast()" title="按鈕盒即時電池電量">
         🔋 --%
       </button>
+      <button class="pill-btn" id="ecoBadge" style="display:none;" onclick="toggleEcoMode()" title="節能模式運作中（點擊可切換）">
+        🍃 節能中
+      </button>
       <button class="pill-btn btn-wifi" id="btnWifi" onclick="openWifiDrawer()">
         🌐 網路與雲端
       </button>
@@ -940,6 +943,22 @@
       </div>
 
       <div class="box-info" id="wifiStatusBox">正在取得連線狀態...</div>
+
+      <!-- 🍃 節能省電模式控制卡 (記憶於 EEPROM + 低電量 ≤20% 自動啟動) -->
+      <div id="ecoControlCard" style="margin-top:8px; padding:11px 12px; border-radius:12px; background:rgba(0,255,135,0.06); border:1px solid rgba(0,255,135,0.28); display:flex; flex-direction:column; gap:8px;">
+        <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
+          <div style="display:flex; flex-direction:column; gap:2px;">
+            <span style="font-weight:800; font-size:0.9rem; color:var(--green);">🍃 節能省電模式 (Eco Mode)</span>
+            <span id="ecoStatusText" style="font-size:0.75rem; color:var(--muted);">目前：標準效能模式</span>
+          </div>
+          <button class="pill-btn" id="btnToggleEco" style="padding:6px 12px; font-size:0.8rem; font-weight:800; border-color:var(--green); color:var(--green);" onclick="toggleEcoMode()">
+            🍃 開啟節能
+          </button>
+        </div>
+        <div style="font-size:0.73rem; color:var(--muted); line-height:1.45;">
+          待機 LED 每 3 秒心跳微閃(15%)、遊玩 25% 微亮（閃電/尋機/OTA 維持全亮）；蜂鳴器僅留開機、切模式與尋機音；Wi-Fi 降至 13dBm；電量 ≤20% 自動啟動。
+        </div>
+      </div>
 
       <div id="savedWifiSection" style="display:none; margin-top:8px;">
         <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px;">
@@ -1887,11 +1906,93 @@
       showToast(`🔋 按鈕盒電量：${latestBatPct}%（${latestBatVolt.toFixed(2)}V）${warn}`);
     }
 
+    // 🍃 節能省電模式狀態與即時控制 (EEPROM 持久化 + 低電量自動啟用)
+    let currentEcoActive = false;
+    let currentEcoManual = false;
+    let currentEcoAuto = false;
+    function updateEcoUI(active, manual, autoTriggered) {
+      currentEcoActive = !!active;
+      if (manual !== undefined) currentEcoManual = !!manual;
+      if (autoTriggered !== undefined) currentEcoAuto = !!autoTriggered;
+
+      const badge = document.getElementById('ecoBadge');
+      if (badge) {
+        if (currentEcoActive) {
+          badge.style.display = 'inline-flex';
+          badge.innerHTML = currentEcoAuto && !currentEcoManual ? '🍃 自動節能' : '🍃 節能中';
+          badge.style.color = currentEcoAuto && !currentEcoManual ? '#ffb703' : '#00ff87';
+          badge.style.borderColor = currentEcoAuto && !currentEcoManual ? 'rgba(255, 183, 3, 0.65)' : 'rgba(0, 255, 135, 0.55)';
+          badge.style.background = currentEcoAuto && !currentEcoManual ? 'rgba(255, 183, 3, 0.16)' : 'rgba(0, 255, 135, 0.14)';
+        } else {
+          badge.style.display = 'none';
+        }
+      }
+
+      const card = document.getElementById('ecoControlCard');
+      const statusEl = document.getElementById('ecoStatusText');
+      const btn = document.getElementById('btnToggleEco');
+      if (statusEl) {
+        if (currentEcoActive) {
+          statusEl.innerHTML = currentEcoAuto && !currentEcoManual
+            ? '<strong style="color:#ffb703;">🟠 低電量自動節能中（≤20%）</strong>'
+            : '<strong style="color:#00ff87;">🟢 節能省電中（已記憶至按鈕）</strong>';
+        } else {
+          statusEl.innerHTML = '目前：<strong style="color:var(--text);">⚪ 標準效能模式</strong>';
+        }
+      }
+      if (card) {
+        card.style.borderColor = currentEcoActive
+          ? (currentEcoAuto && !currentEcoManual ? 'rgba(255, 183, 3, 0.6)' : 'rgba(0, 255, 135, 0.55)')
+          : 'rgba(255, 255, 255, 0.14)';
+        card.style.background = currentEcoActive
+          ? (currentEcoAuto && !currentEcoManual ? 'rgba(255, 183, 3, 0.1)' : 'rgba(0, 255, 135, 0.09)')
+          : 'rgba(255, 255, 255, 0.03)';
+      }
+      if (btn) {
+        if (currentEcoActive) {
+          btn.innerHTML = '⚡ 切回標準';
+          btn.style.background = 'rgba(255,255,255,0.1)';
+          btn.style.color = '#fff';
+          btn.style.borderColor = 'rgba(255,255,255,0.35)';
+        } else {
+          btn.innerHTML = '🍃 開啟節能';
+          btn.style.background = 'linear-gradient(135deg,#00ff87,#00f2fe)';
+          btn.style.color = '#000';
+          btn.style.borderColor = 'transparent';
+        }
+      }
+    }
+
+    function toggleEcoMode() {
+      if (!isHostUnlocked) {
+        showToast('🔒 觀賽模式已鎖定，請先解鎖主控權限才能切換節能模式！');
+        openUnlockModal();
+        return;
+      }
+      const nextVal = currentEcoActive ? '0' : '1';
+      fetch('/api/eco?eco=' + nextVal, { method: 'POST' })
+        .then(r => r.json())
+        .then(d => {
+          updateEcoUI(d.eco, d.eco_manual, d.eco_auto);
+          showToast(d.eco
+            ? '🍃 已開啟節能模式（LED 心跳微閃、蜂鳴器極簡靜音、Wi-Fi 13dBm）'
+            : '⚡ 已切回標準效能模式（LED 全亮、完整音效、Wi-Fi 20.5dBm）');
+        })
+        .catch(() => {
+          showToast('⚠️ 切換節能模式失敗，請確認已連線至按鈕！');
+        });
+    }
+
     // 狀態機處理：由後端事件驅動
     function applyState(data) {
       if (!data) return;
       if (data.type === 'PING') {
         if (data.bat !== undefined) updateBatteryUI(data.bat, data.bv);
+        if (data.eco !== undefined) updateEcoUI(data.eco === 1 || data.eco === true, undefined, data.ea === 1 || data.ea === true);
+        return;
+      }
+      if (data.type === 'ECO') {
+        updateEcoUI(data.eco, data.eco_manual, data.eco_auto);
         return;
       }
       if (audioCtx.state === 'suspended') audioCtx.resume();
@@ -2241,6 +2342,9 @@
           } else if (d.bat_ok === false) {
             updateBatteryUI(-1, 0);
           }
+          if (d.eco !== undefined) {
+            updateEcoUI(d.eco, d.eco_manual, d.eco_auto);
+          }
           const batColor = !d.bat_ok ? 'var(--muted)' : (d.bat_pct < 20 ? '#ff6b6b' : (d.bat_pct < 50 ? 'var(--gold)' : 'var(--green)'));
           const batDiagText = d.bat_ok
             ? `${d.bat_pct}% (${Number(d.bat_v).toFixed(2)}V · ADC ${d.bat_raw})${d.bat_pct < 20 ? ' ⚠️ 建議先充電再OTA' : ''}`
@@ -2249,10 +2353,16 @@
           const rstReason = d.rst_reason || '-';
           const isCrashRst = /Watchdog|Exception/i.test(rstReason);
           const rstColor = isCrashRst ? '#ff6b6b' : 'var(--cyan)';
+          const txText = d.tx_dbm !== undefined ? `${d.tx_dbm} dBm` : (d.eco ? '13.0 dBm' : '20.5 dBm');
+          const ecoDiagText = d.eco
+            ? (d.eco_auto && !d.eco_manual ? `🍃 低電量自動節能 (${txText})` : `🍃 節能省電 (${txText})`)
+            : `⚡ 標準效能 (${txText})`;
+          const ecoDiagColor = d.eco ? (d.eco_auto && !d.eco_manual ? '#ffb703' : 'var(--green)') : 'var(--text)';
 
           const diagHtml = `
             <div style="margin-top:10px; padding-top:8px; border-top:1px dashed rgba(255,255,255,0.18); font-size:0.76rem; color:var(--muted); line-height:1.55; font-family:monospace; word-break:break-all;">
               <div>🔋 電池電量: <strong style="color:${batColor};">${batDiagText}</strong></div>
+              <div>🍃 電源模式: <strong style="color:${ecoDiagColor};">${ecoDiagText}</strong></div>
               <div>🔄 上次重啟: <strong style="color:${rstColor};">${rstReason}</strong></div>
               <div>💾 Flash: <strong style="color:var(--text);">${flashMb}</strong> (OTA區 ${otaFree}) · RAM ${heapKb} (連續 ${blkKb})</div>
               <div>📡 記憶組數: <strong style="color:var(--text);">${savedList.length}/3</strong>${d.connected ? ` · 訊號 ${d.rssi} dBm` : ''}</div>

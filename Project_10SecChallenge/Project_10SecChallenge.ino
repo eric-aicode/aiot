@@ -62,6 +62,25 @@
 #define BAT_FULL_SCALE_V 4.20f // Wemos D1 Mini 內建 220k+100k 再外串 100kΩ => 滿量程 4.20V
 #define BAT_DETECT_RAW_MIN 100 // 低於此值 (~0.41V) 判定為未接偵測電阻的舊盒子，自動隱藏電量
 
+// 🍃 節能省電模式 (Eco Mode) PWM 亮度與射頻功率常數
+#define LED_PWM_OFF 0
+#define LED_PWM_HEARTBEAT 38  // ~15% 亮度（待機每 3 秒心跳微閃，辨識開機又極省電）
+#define LED_PWM_ECO_PLAY 64   // ~25% 亮度（節能模式遊玩微亮）
+#define LED_PWM_FULL 255      // 100% 全亮（標準模式 / 閃電信號 / 尋機 / OTA）
+#define ECO_WIFI_TX_DBM 13.0f // 節能模式 Wi-Fi 射頻功率 (教室 10~15m 穩定且省電防壓降)
+#define STD_WIFI_TX_DBM 20.5f // 標準模式 / 雲端 OTA 滿功率
+#define ECO_AUTO_ON_PCT 20    // 偵測到 A0 電量 <= 20% 自動進入節能模式
+#define ECO_AUTO_OFF_PCT 26   // 充電回升至 >= 26% 自動解除低電量節能（遲滯防抖）
+
+#define EEPROM_PREFS_ADDR 384
+#define EEPROM_PREFS_MAGIC 0x55AAEC01
+struct DevicePrefs {
+  uint32_t magic;
+  uint8_t ecoManual;     // 0 = 關閉, 1 = 手動開啟節能 (永久記憶於 EEPROM)
+  uint8_t autoLowBatEco; // 1 = 低電量 <=20% 自動啟用節能 (預設 1)
+  uint8_t reserved[6];
+};
+
 #define DNS_PORT 53
 #define MAX_SSE_CLIENTS 6
 #define CELEBRATE_MS 1500 // 定格慶祝與防連點保護期 (1.5 秒，避免誤拍洗掉成績)
@@ -149,6 +168,53 @@ unsigned long buzzerOffTime = 0;
 bool isBuzzerActive = false;
 unsigned long nextLedBlinkTime = 0;
 bool ledState = false;
+uint8_t currentLedPwm = 0;
+
+// 🍃 節能省電模式狀態 (EEPROM 持久化 + 低電量自動啟用)
+DevicePrefs devPrefs = {EEPROM_PREFS_MAGIC, 0, 1, {0, 0, 0, 0, 0, 0}};
+bool ecoAutoActive = false;
+bool ecoAutoDismissed = false; // 若低電量下被老師手動關閉，當次開機不強行搶回
+bool appliedEcoRf = false;
+
+bool isEcoActive() { return (devPrefs.ecoManual != 0) || ecoAutoActive; }
+
+void applyEcoPowerPolicy(bool force) {
+  bool eco = isEcoActive();
+  if (force || eco != appliedEcoRf) {
+    appliedEcoRf = eco;
+    WiFi.setOutputPower(eco ? ECO_WIFI_TX_DBM : STD_WIFI_TX_DBM);
+    Serial.printf("[ECO] 電源模式: %s (手動=%u, 低電量自動=%u, Wi-Fi TX=%.1f dBm)\n",
+                  eco ? "🍃 節能省電" : "⚡ 標準效能",
+                  devPrefs.ecoManual, ecoAutoActive ? 1 : 0,
+                  eco ? ECO_WIFI_TX_DBM : STD_WIFI_TX_DBM);
+  }
+}
+
+void applyEcoPowerPolicy() { applyEcoPowerPolicy(false); }
+
+void persistPrefsToEEPROM() {
+  devPrefs.magic = EEPROM_PREFS_MAGIC;
+  EEPROM.put(EEPROM_PREFS_ADDR, devPrefs);
+  EEPROM.commit();
+}
+
+void loadPrefsFromEEPROM() {
+  uint32_t magic = 0;
+  EEPROM.get(EEPROM_PREFS_ADDR, magic);
+  if (magic == EEPROM_PREFS_MAGIC) {
+    EEPROM.get(EEPROM_PREFS_ADDR, devPrefs);
+    devPrefs.ecoManual = devPrefs.ecoManual ? 1 : 0;
+    devPrefs.autoLowBatEco = devPrefs.autoLowBatEco ? 1 : 0;
+    Serial.printf("[EEPROM] 讀取裝置偏好: 節能=%u, 低電量自動節能=%u\n",
+                  devPrefs.ecoManual, devPrefs.autoLowBatEco);
+  } else {
+    memset(&devPrefs, 0, sizeof(devPrefs));
+    devPrefs.magic = EEPROM_PREFS_MAGIC;
+    devPrefs.ecoManual = 0;
+    devPrefs.autoLowBatEco = 1;
+    Serial.println("[EEPROM] 裝置偏好初始化為預設標準模式（含低電量自動節能）。");
+  }
+}
 
 // 📢 尋機呼叫模式 (非阻塞聲光提示約 2.6 秒，拍擊按鈕立即靜音)
 bool findMeActive = false;
@@ -181,6 +247,10 @@ void sampleBattery(bool initial) {
     batDetected = false;
     batVolt = 0.0f;
     batPct = -1;
+    if (ecoAutoActive) {
+      ecoAutoActive = false;
+      applyEcoPowerPolicy();
+    }
     return;
   }
   float v = ((float)raw / 1023.0f) * BAT_FULL_SCALE_V;
@@ -191,6 +261,25 @@ void sampleBattery(bool initial) {
   }
   batDetected = true;
   batPct = calcLiIonPercent(batVolt);
+
+  // 🍃 有接 A0 電阻時：電量 <= 20% 自動開啟節能模式，充電回升 >= 26% 自動解除
+  if (devPrefs.autoLowBatEco) {
+    if (batPct <= ECO_AUTO_ON_PCT && !ecoAutoDismissed) {
+      if (!ecoAutoActive) {
+        ecoAutoActive = true;
+        Serial.printf("[ECO] 🪫 電量 %d%% (<=%d%%)，自動進入節能模式！\n", batPct,
+                      ECO_AUTO_ON_PCT);
+        applyEcoPowerPolicy();
+      }
+    } else if (batPct >= ECO_AUTO_OFF_PCT) {
+      ecoAutoDismissed = false;
+      if (ecoAutoActive) {
+        ecoAutoActive = false;
+        Serial.printf("[ECO] 🔋 電量回升至 %d%%，解除低電量自動節能。\n", batPct);
+        applyEcoPowerPolicy();
+      }
+    }
+  }
 }
 
 // 伺服器與客戶端實例
@@ -574,11 +663,22 @@ void updateWifiAutoManager(unsigned long now) {
 }
 
 // --------------------------- 輔助音效與 LED 控制 ---------------------------
-void playAsyncTone(unsigned int freq, unsigned long durationMs) {
+unsigned long ecoTapFlashUntilMs = 0;
+
+void playAsyncTone(unsigned int freq, unsigned long durationMs,
+                   bool essential) {
+  // 🍃 節能極簡靜音模式：關閉一般遊戲拍擊/結算聲，只保留開機、長按切模式/OTA、尋機呼叫等關鍵系統音
+  if (!essential && isEcoActive()) {
+    return;
+  }
   pinMode(PIN_BUZZER, OUTPUT);
   tone(PIN_BUZZER, freq);
   buzzerOffTime = millis() + durationMs;
   isBuzzerActive = true;
+}
+
+void playAsyncTone(unsigned int freq, unsigned long durationMs) {
+  playAsyncTone(freq, durationMs, false);
 }
 
 void updateBuzzer() {
@@ -588,7 +688,30 @@ void updateBuzzer() {
   }
 }
 
-void setLeds(bool on) { digitalWrite(PIN_LED_EXT, on ? HIGH : LOW); }
+void setLedPwm(uint8_t level) {
+  if (level == currentLedPwm)
+    return;
+  currentLedPwm = level;
+  if (level == 0) {
+    analogWrite(PIN_LED_EXT, 0);
+    digitalWrite(PIN_LED_EXT, LOW);
+  } else if (level >= 255) {
+    analogWrite(PIN_LED_EXT, 0);
+    digitalWrite(PIN_LED_EXT, HIGH);
+  } else {
+    analogWrite(PIN_LED_EXT, level);
+  }
+}
+
+void setLeds(bool on, bool forceFull) {
+  if (!on) {
+    setLedPwm(LED_PWM_OFF);
+    return;
+  }
+  setLedPwm((!forceFull && isEcoActive()) ? LED_PWM_ECO_PLAY : LED_PWM_FULL);
+}
+
+void setLeds(bool on) { setLeds(on, false); }
 
 void stopFindMeAlert() {
   findMeActive = false;
@@ -609,37 +732,55 @@ void updateFindMeAlert(unsigned long now) {
   if (step != findMeLastStep) {
     findMeLastStep = step;
     if (step == 0 || step == 10)
-      playAsyncTone(1568, 95); // Sol6
+      playAsyncTone(1568, 95, true); // Sol6（尋機呼叫強制發聲）
     else if (step == 2 || step == 12)
-      playAsyncTone(2093, 95); // Do7
+      playAsyncTone(2093, 95, true); // Do7
     else if (step == 4 || step == 14)
-      playAsyncTone(2637, 130); // Mi7
+      playAsyncTone(2637, 130, true); // Mi7
   }
 }
 
 void updateLeds() {
   unsigned long now = millis();
+  // 📢 尋機呼叫：無論是否節能皆維持 100% 全亮急閃
   if (findMeActive) {
-    setLeds(((now - findMeStartMs) / 80) % 2 == 0);
+    setLeds(((now - findMeStartMs) / 80) % 2 == 0, true);
     return;
   }
   if (currentGameMode == MODE_JETPACK && btnPhysState == BTN_STATE_PRESSED) {
     setLeds(true);
     return;
   }
+
+  bool eco = isEcoActive();
   if (currentState == STATE_READY) {
-    if (now >= nextLedBlinkTime) {
-      ledState = !ledState;
-      setLeds(ledState);
-      nextLedBlinkTime = now + 600;
+    if (eco) {
+      // 🍃 節能待機：拍擊瞬間短亮 120ms (25%)，平時每 3 秒「心跳微閃」60ms (15%) 辨識開機
+      // 若為低電量自動節能 (<=20%) 改為每 3 秒雙心跳微閃，遠處一眼辨識需充電！
+      if (now < ecoTapFlashUntilMs) {
+        setLedPwm(LED_PWM_ECO_PLAY);
+      } else {
+        unsigned long phase = now % 3000;
+        bool pulseOn = (phase < 60) ||
+                       (batDetected && batPct <= ECO_AUTO_ON_PCT &&
+                        phase >= 180 && phase < 240);
+        setLedPwm(pulseOn ? LED_PWM_HEARTBEAT : LED_PWM_OFF);
+      }
+    } else {
+      if (now >= nextLedBlinkTime) {
+        ledState = !ledState;
+        setLeds(ledState, true);
+        nextLedBlinkTime = now + 600;
+      }
     }
   } else if (currentState == STATE_RUNNING) {
-    if (currentGameMode == MODE_TIME_LORD ||
-        currentGameMode == MODE_SPEED_TAPPER || currentGameMode == MODE_DINO) {
-      setLeds(true);
-    } else if (currentGameMode == MODE_LIGHTNING) {
-      // 閃電對決：信號響起前燈滅(屏息)，信號響起瞬間燈亮！
-      setLeds(hasSignaled);
+    if (currentGameMode == MODE_LIGHTNING) {
+      // ⚡ 閃電對決：信號響起前燈滅(屏息)，信號響起瞬間一律 100% 全亮！
+      setLeds(hasSignaled, true);
+    } else if (currentGameMode == MODE_TIME_LORD ||
+               currentGameMode == MODE_SPEED_TAPPER ||
+               currentGameMode == MODE_DINO || currentGameMode == MODE_CLIFF) {
+      setLeds(true); // 標準模式 100%，節能模式 25% 微亮
     }
   } else if (currentState == STATE_RESULT) {
     if (now < cooldownUntilMs) {
@@ -648,8 +789,11 @@ void updateLeds() {
         setLeds(ledState);
         nextLedBlinkTime = now + 100;
       }
+    } else if (eco) {
+      // 🍃 節能等待歸零：每 1.5 秒心跳微閃 100ms，避免玩完沒歸零一直常亮耗電
+      setLedPwm(((now % 1500) < 100) ? LED_PWM_HEARTBEAT : LED_PWM_OFF);
     } else {
-      setLeds(true);
+      setLeds(true, true);
     }
   }
 }
@@ -910,6 +1054,7 @@ void handleActionTrigger() {
   }
   // ---------------- 模式 3：經典離線小恐龍 ----------------
   else if (currentGameMode == MODE_DINO) {
+    ecoTapFlashUntilMs = now + 120;
     playAsyncTone(1200, 35); // 經典 8-bit 跳躍短音
     broadcastSSE("{\"type\":\"DINO_JUMP\"}");
     Serial.println("[DINO] 拍擊按鈕！小恐龍跳躍 (JUMP)！");
@@ -958,6 +1103,7 @@ void handleActionTrigger() {
   }
   // ---------------- 模式 5：極限摩天疊疊樂 (Tower Stacker) ----------------
   else if (currentGameMode == MODE_STACKER) {
+    ecoTapFlashUntilMs = now + 120;
     playAsyncTone(1100, 35);
     broadcastSSE("{\"type\":\"STACK_DROP\"}");
     Serial.println("[STACKER] 拍擊按鈕！方塊落下堆疊 (DROP)！");
@@ -972,6 +1118,7 @@ void handleActionTrigger() {
   // ---------------- 模式 7 & 8：108課綱英文單字雙競技 ----------------
   else if (currentGameMode == MODE_VOCAB_TF ||
            currentGameMode == MODE_VOCAB_RADAR) {
+    ecoTapFlashUntilMs = now + 120;
     playAsyncTone(1080, 32);
     uint32_t seed =
         (uint32_t)((micros() ^ ESP.getCycleCount() ^ random(1, 999999)) &
@@ -1195,6 +1342,10 @@ void handleWifiStatus() {
   json += "\"bat_pct\":" + String(batPct) + ",";
   json += "\"bat_v\":" + String(batVolt, 2) + ",";
   json += "\"bat_raw\":" + String(batRawAdc) + ",";
+  json += "\"eco\":" + String(isEcoActive() ? "true" : "false") + ",";
+  json += "\"eco_manual\":" + String(devPrefs.ecoManual ? "true" : "false") + ",";
+  json += "\"eco_auto\":" + String(ecoAutoActive ? "true" : "false") + ",";
+  json += "\"tx_dbm\":" + String(isEcoActive() ? ECO_WIFI_TX_DBM : STD_WIFI_TX_DBM, 1) + ",";
   json += "\"rst_reason\":\"" + jsonEscape(bootResetReason) + "\",";
   json += "\"last_ota_err\":\"" + safeOtaErr + "\"";
   json += "}";
@@ -1280,6 +1431,42 @@ void handleFindButton() {
   server.send(200, "application/json", "{\"status\":\"PINGING\"}");
 }
 
+void handleSetEco() {
+  if (server.hasArg("eco")) {
+    bool wantEco = (server.arg("eco") == "1" || server.arg("eco") == "true");
+    if (wantEco) {
+      devPrefs.ecoManual = 1;
+      ecoAutoDismissed = false;
+    } else {
+      devPrefs.ecoManual = 0;
+      if (ecoAutoActive) {
+        ecoAutoActive = false;
+        ecoAutoDismissed = true;
+      }
+    }
+    persistPrefsToEEPROM();
+    applyEcoPowerPolicy(true);
+    // 輕短確認音，讓老師聽得到實體盒已切換完成
+    playAsyncTone(isEcoActive() ? 660 : 1046, isEcoActive() ? 45 : 70, true);
+    String sseJson = "{\"type\":\"ECO\",\"eco\":" +
+                     String(isEcoActive() ? "true" : "false") +
+                     ",\"eco_manual\":" +
+                     String(devPrefs.ecoManual ? "true" : "false") +
+                     ",\"eco_auto\":" +
+                     String(ecoAutoActive ? "true" : "false") + "}";
+    broadcastSSE(sseJson);
+  }
+  String resp = "{\"eco\":" + String(isEcoActive() ? "true" : "false") +
+                ",\"eco_manual\":" +
+                String(devPrefs.ecoManual ? "true" : "false") +
+                ",\"eco_auto\":" +
+                String(ecoAutoActive ? "true" : "false") +
+                ",\"tx_dbm\":" +
+                String(isEcoActive() ? ECO_WIFI_TX_DBM : STD_WIFI_TX_DBM, 1) +
+                "}";
+  server.send(200, "application/json", resp);
+}
+
 // --------------------------- 雲端 OTA 更新引擎 ---------------------------
 void playBlockingTone(unsigned int freq, unsigned long ms) {
   pinMode(PIN_BUZZER, OUTPUT);
@@ -1310,11 +1497,13 @@ void performCloudOTA(const String &url) {
   delay(35);
   playBlockingTone(2000, 140);
 
-  // 2. 關閉 Wi-Fi 省電休眠與任何進行中的自動探測，確保 HTTPS 高速穩定不斷流！
+  // 2. 關閉 Wi-Fi 省電休眠與任何進行中的自動探測，並暫時恢復滿功率，確保 HTTPS 高速穩定不斷流！
   stopFindMeAlert();
   inetProbeClient.stop();
   wifiAutoState = WAUTO_IDLE;
   WiFi.setSleepMode(WIFI_NONE_SLEEP);
+  WiFi.setOutputPower(STD_WIFI_TX_DBM);
+  appliedEcoRf = false;
 
   // 若外部 Wi-Fi 尚未連上、或目前連到的只是無外網區網，依序從 3
   // 組記憶清單找「真能上外網」的 Wi-Fi！
@@ -1374,7 +1563,7 @@ void performCloudOTA(const String &url) {
       bool blink = false;
       while (WiFi.status() != WL_CONNECTED && millis() - waitStart < 9000) {
         blink = !blink;
-        setLeds(blink);
+        setLeds(blink, true);
         delay(200);
         yield();
       }
@@ -1400,18 +1589,19 @@ void performCloudOTA(const String &url) {
     Serial.printf("[CLOUD-OTA] ❌ %s\n", lastOtaError.c_str());
     // ❌ Wi-Fi 未連線專屬音效：2 聲短低音「嘟-嘟」（與下載失敗區分！）
     for (int i = 0; i < 2; i++) {
-      setLeds(true);
+      setLeds(true, true);
       playBlockingTone(250, 140);
-      setLeds(false);
+      setLeds(false, true);
       delay(90);
     }
+    applyEcoPowerPolicy(true);
     return;
   }
 
   // 3. 釋放背景連線 RAM（停掉 WebServer/SSE/DNS/mDNS，但不切換 WiFi.mode
   // 以免踢斷外部 STA！） 💡 進入連線階段：按鈕燈「恆亮」，明確告知已連上
   // Wi-Fi、正在連線 GitHub
-  setLeds(true);
+  setLeds(true, true);
   customVocabPayload = "";
   customVocabTitle = "";
   for (int i = 0; i < MAX_SSE_CLIENTS; i++) {
@@ -1466,7 +1656,7 @@ void performCloudOTA(const String &url) {
                 initialStaggerMs);
   unsigned long staggerStart = millis();
   while (millis() - staggerStart < initialStaggerMs) {
-    setLeds(((millis() - staggerStart) / 300) % 2 == 0);
+    setLeds(((millis() - staggerStart) / 300) % 2 == 0, true);
     delay(50);
     yield();
   }
@@ -1479,7 +1669,7 @@ void performCloudOTA(const String &url) {
       Serial.println("[CLOUD-OTA] Wi-Fi 途中斷線，中止重試。");
       break;
     }
-    setLeds(true); // 連線中恆亮
+    setLeds(true, true); // 連線中全亮恆亮
     uint32_t heapBefore = ESP.getFreeHeap();
     uint32_t blkBefore = ESP.getMaxFreeBlockSize();
     Serial.printf("[CLOUD-OTA] 第 %d/%d 次嘗試下載 (Heap: %u, MaxBlk: %u)...\n",
@@ -1547,15 +1737,17 @@ void performCloudOTA(const String &url) {
   }
 
   // ❌ 下載/燒錄失敗專屬音效：長低音下滑「嗡——嗚——」
-  setLeds(true);
+  setLeds(true, true);
   playBlockingTone(420, 260);
-  setLeds(false);
+  setLeds(false, true);
   delay(60);
-  setLeds(true);
+  setLeds(true, true);
   playBlockingTone(220, 420);
-  setLeds(false);
+  currentLedPwm = 255;
+  setLeds(false, true);
 
-  // 自動恢復 WebServer + DNS + mDNS，絕不當機！
+  // 自動恢復 WebServer + DNS + mDNS + 節能功率設定，絕不當機！
+  applyEcoPowerPolicy(true);
   server.begin();
   dnsServer.setErrorReplyCode(DNSReplyCode::NoError);
   dnsServer.start(DNS_PORT, "*", IPAddress(192, 168, 4, 1));
@@ -1600,6 +1792,8 @@ void setup() {
   digitalWrite(PIN_VIRTUAL_GND2, LOW);
   pinMode(PIN_LED_EXT, OUTPUT);
   digitalWrite(PIN_LED_EXT, LOW);
+  analogWriteRange(255);
+  analogWriteFreq(1000);
   pinMode(PIN_BUZZER, OUTPUT);
   digitalWrite(PIN_BUZZER, LOW);
 
@@ -1618,6 +1812,7 @@ void setup() {
   WiFi.softAP(apName, "", 1); // 固定在 Channel 1，絕不隨外部 Wi-Fi 頻道漂移！
 
   loadWifiFromEEPROM();
+  loadPrefsFromEEPROM();
 
   Serial.printf("[WIFI] 專屬熱點: %s (http://192.168.4.1/)\n", apName);
 
@@ -1647,6 +1842,7 @@ void setup() {
   server.on("/api/wifi/forget", HTTP_POST, handleWifiForget);
   server.on("/api/wifi/auto", HTTP_POST, handleWifiAutoSelect);
   server.on("/api/find", HTTP_POST, handleFindButton);
+  server.on("/api/eco", HTTP_POST, handleSetEco);
   server.on("/api/ota/cloud", HTTP_POST, handleCloudOTA);
 
   // 🛡️ iPadOS / iOS / Android / Windows 防跳走模式：
@@ -1712,6 +1908,7 @@ void setup() {
   Serial.println("[OTA] 本地韌體更新: http://192.168.4.1/update");
 
   sampleBattery(true);
+  applyEcoPowerPolicy(true);
   if (batDetected) {
     Serial.printf("[BAT] 偵測到電池電量: %d%% (%.2fV, ADC=%d)\n", batPct, batVolt,
                   batRawAdc);
@@ -1723,7 +1920,8 @@ void setup() {
   server.begin();
   Serial.println("[WEB] 伺服器啟動完成，進入歸零就緒狀態。");
 
-  playAsyncTone(880, 80);
+  // 開機確認音（即使在節能模式仍輕嘀 1 聲，明確辨識已成功開機）
+  playAsyncTone(880, isEcoActive() ? 45 : 80, true);
 }
 
 // --------------------------- 主循環 ---------------------------
@@ -1767,9 +1965,12 @@ void loop() {
       }
       if (batDetected) {
         broadcastSSE("{\"type\":\"PING\",\"bat\":" + String(batPct) +
-                     ",\"bv\":" + String(batVolt, 2) + "}");
+                     ",\"bv\":" + String(batVolt, 2) +
+                     ",\"eco\":" + String(isEcoActive() ? 1 : 0) +
+                     ",\"ea\":" + String(ecoAutoActive ? 1 : 0) + "}");
       } else {
-        broadcastSSE("{\"type\":\"PING\"}");
+        broadcastSSE("{\"type\":\"PING\",\"eco\":" +
+                     String(isEcoActive() ? 1 : 0) + ",\"ea\":0}");
       }
     }
   }
@@ -1806,7 +2007,7 @@ void loop() {
     if (!hasSignaled && now >= signalTriggerTimeMs) {
       hasSignaled = true;
       signalStartTimeMs = now;
-      setLeds(true);
+      setLeds(true, true); // 閃電信號瞬間一律 100% 全亮！
       playAsyncTone(1800, 150);
       broadcastSSE("{\"type\":\"LIGHTNING_SIGNAL\"}");
       Serial.println("[LIGHTNING] ⚡ 信號暴閃！BANG！火速拔槍！");
@@ -1883,10 +2084,11 @@ void loop() {
       tapperHits = 0;
       hasSignaled = false;
 
-      // 純非阻塞音效，無 delay()，絕不卡頓主循環！
-      playAsyncTone(1760, 150);
+      // 純非阻塞音效，無 delay()，絕不卡頓主循環！（長按切模式在節能下仍保留關鍵確認音）
+      playAsyncTone(1760, isEcoActive() ? 80 : 150, true);
+      ecoTapFlashUntilMs = now + 220;
       setLeds(true);
-      buzzerOffTime = now + 150;
+      buzzerOffTime = now + (isEcoActive() ? 80 : 150);
 
       String json =
           "{\"type\":\"RESET\",\"mode\":" + String(currentGameMode) + "}";
