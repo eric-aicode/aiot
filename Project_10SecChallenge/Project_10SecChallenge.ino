@@ -227,6 +227,7 @@ String inetProbeLine = "";
 IPAddress lastMdnsStaIp(0, 0, 0, 0);
 String savedWifiSsid = "";
 String lastOtaError = "尚無紀錄";
+String bootResetReason = "";
 
 // 老師自訂題庫即時同步暫存區 (嚴格限額 4KB，確保不影響 ESP8266 記憶體與 OTA)
 String customVocabTitle = "";
@@ -389,17 +390,19 @@ bool forgetWifiSlot(int idx) {
   return true;
 }
 
-// 輕量外網真連線探測 (HTTP 204，能精準區分「真外網」與「校園登入驗證頁 302」)
+// 輕量外網真連線探測 (HTTP 204，能精準區分「真外網」與「校園登入驗證頁 302」，嚴格限制 800ms DNS 與 600ms TCP 逾時絕不觸發看門狗)
 bool startNonBlockingInternetProbe() {
   inetProbeClient.stop();
   inetProbeLine = "";
   IPAddress probeIp;
-  if (!WiFi.hostByName("connectivitycheck.gstatic.com", probeIp) ||
+  ESP.wdtFeed();
+  if (!WiFi.hostByName("connectivitycheck.gstatic.com", probeIp, 800) ||
       probeIp == IPAddress(0, 0, 0, 0)) {
     Serial.println("[WIFI-AUTO] DNS 無法解析外網 (無外網)");
     return false;
   }
-  inetProbeClient.setTimeout(900);
+  ESP.wdtFeed();
+  inetProbeClient.setTimeout(600);
   if (!inetProbeClient.connect(probeIp, 80)) {
     Serial.println("[WIFI-AUTO] 無法連通外網 80 埠 (無外網)");
     return false;
@@ -515,6 +518,10 @@ void updateWifiAutoManager(unsigned long now) {
 
   if (wifiAutoState == WAUTO_CONNECTING) {
     if (WiFi.status() == WL_CONNECTED) {
+      // 遊戲進行中暫緩外網探測，避免任何 DNS/TCP 停頓干擾手感
+      if (currentState == STATE_RUNNING) {
+        return;
+      }
       Serial.printf("[WIFI-AUTO] 已連上 %s (IP: %s)，偵測是否可上外網...\n",
                     WiFi.SSID().c_str(), WiFi.localIP().toString().c_str());
       if (!startNonBlockingInternetProbe()) {
@@ -647,18 +654,26 @@ void updateLeds() {
   }
 }
 
-// --------------------------- SSE 廣播事件 (極速零延遲傳輸)
+// --------------------------- SSE 廣播事件 (極速零延遲＋防死鎖保護)
 // ---------------------------
 void broadcastSSE(const String &payload) {
   String msg = "data: " + payload + "\n\n";
+  size_t msgLen = msg.length();
   for (int i = 0; i < MAX_SSE_CLIENTS; i++) {
-    if (sseClients[i] && sseClients[i].connected()) {
-      sseClients[i].setNoDelay(
-          true); // 關閉 TCP Nagle 演算法，禁止封包緩衝積累！
-      sseClients[i].print(msg);
-      // 不在此處呼叫阻塞型 flush()，交由 TCP 協議棧原生發送，確保 loop()
-      // 與按鍵零卡頓！
+    if (!sseClients[i])
+      continue;
+    if (!sseClients[i].connected()) {
+      sseClients[i].stop();
+      continue;
     }
+    sseClients[i].setNoDelay(true);
+    sseClients[i].setTimeout(80);
+    // 🛡️ 防死鎖關鍵：若平板鎖屏或訊號中斷造成 TCP 緩衝塞滿，直接踢除幽靈連線，絕不阻塞 5 秒拖垮看門狗！
+    if (sseClients[i].availableForWrite() < (int)msgLen) {
+      sseClients[i].stop();
+      continue;
+    }
+    sseClients[i].write(msg.c_str(), msgLen);
   }
 }
 
@@ -998,8 +1013,21 @@ void handleVirtualButton() {
     if (count > 50)
       count = 50;
   }
-  for (int i = 0; i < count; i++) {
-    handleActionTrigger();
+  // ⚡ 手速狂拍批次合併廣播：收到多下時一次累加並僅廣播 1 筆最新 HIT，避免瞬間塞爆 lwIP 記憶體！
+  if (currentGameMode == MODE_SPEED_TAPPER && count > 1) {
+    if (currentState == STATE_READY) {
+      handleActionTrigger(); // 第 1 下啟動計時並廣播 START
+      count--;
+    }
+    if (currentState == STATE_RUNNING && count > 0) {
+      tapperHits += (uint32_t)count;
+      setLeds(true);
+      broadcastSSE("{\"type\":\"HIT\",\"h\":" + String(tapperHits) + "}");
+    }
+  } else {
+    for (int i = 0; i < count; i++) {
+      handleActionTrigger();
+    }
   }
   server.send(200, "text/plain", "OK");
 }
@@ -1095,6 +1123,7 @@ void handleSSE() {
 
   sseClients[slot] = client;
   sseClients[slot].setNoDelay(true);
+  sseClients[slot].setTimeout(120);
   sseConnectTime[slot] = millis();
 
   client.println("HTTP/1.1 200 OK");
@@ -1103,7 +1132,6 @@ void handleSSE() {
   client.println("Connection: keep-alive");
   client.println("Access-Control-Allow-Origin: *");
   client.println();
-  client.flush();
 
   if (currentState == STATE_RUNNING) {
     String json = "{\"type\":\"START\",\"mode\":" + String(currentGameMode) +
@@ -1167,6 +1195,7 @@ void handleWifiStatus() {
   json += "\"bat_pct\":" + String(batPct) + ",";
   json += "\"bat_v\":" + String(batVolt, 2) + ",";
   json += "\"bat_raw\":" + String(batRawAdc) + ",";
+  json += "\"rst_reason\":\"" + jsonEscape(bootResetReason) + "\",";
   json += "\"last_ota_err\":\"" + safeOtaErr + "\"";
   json += "}";
   server.send(200, "application/json", json);
@@ -1558,8 +1587,10 @@ void handleCloudOTA() {
 void setup() {
   Serial.begin(115200);
   delay(100);
+  bootResetReason = ESP.getResetReason();
   Serial.println("\n\n========================================");
   Serial.println("⏱️  十秒挑戰雙競技 (Time Lord & Speed Tapper)");
+  Serial.printf("[BOOT] 上次重啟原因: %s\n", bootResetReason.c_str());
   Serial.println("========================================");
 
   pinMode(PIN_BUTTON, INPUT_PULLUP);

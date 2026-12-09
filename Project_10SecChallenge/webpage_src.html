@@ -2246,9 +2246,14 @@
             ? `${d.bat_pct}% (${Number(d.bat_v).toFixed(2)}V · ADC ${d.bat_raw})${d.bat_pct < 20 ? ' ⚠️ 建議先充電再OTA' : ''}`
             : `未偵測到 A0 電阻 (ADC ${d.bat_raw !== undefined ? d.bat_raw : '-'})`;
 
+          const rstReason = d.rst_reason || '-';
+          const isCrashRst = /Watchdog|Exception/i.test(rstReason);
+          const rstColor = isCrashRst ? '#ff6b6b' : 'var(--cyan)';
+
           const diagHtml = `
             <div style="margin-top:10px; padding-top:8px; border-top:1px dashed rgba(255,255,255,0.18); font-size:0.76rem; color:var(--muted); line-height:1.55; font-family:monospace; word-break:break-all;">
               <div>🔋 電池電量: <strong style="color:${batColor};">${batDiagText}</strong></div>
+              <div>🔄 上次重啟: <strong style="color:${rstColor};">${rstReason}</strong></div>
               <div>💾 Flash: <strong style="color:var(--text);">${flashMb}</strong> (OTA區 ${otaFree}) · RAM ${heapKb} (連續 ${blkKb})</div>
               <div>📡 記憶組數: <strong style="color:var(--text);">${savedList.length}/3</strong>${d.connected ? ` · 訊號 ${d.rssi} dBm` : ''}</div>
               <div>🩺 上次長按OTA: <strong style="color:${errColor};">${lastErr}</strong></div>
