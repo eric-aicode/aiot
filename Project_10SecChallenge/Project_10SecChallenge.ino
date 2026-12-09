@@ -57,12 +57,17 @@
 #define PIN_BUZZER 12      // D6 (GPIO12) - 無源蜂鳴器正極
 #define PIN_VIRTUAL_GND 13 // D7 (GPIO13) - 蜂鳴器負極 (虛擬接地 0V)
 #define PIN_LED_BUILTIN 2  // D4 (GPIO2 / 內建 LED)
+#define PIN_BAT_ADC A0     // A0 (ADC0)   - 電池電量偵測 (串接 100kΩ 至電池正極 5V 腳，滿量程 4.20V)
+
+#define BAT_FULL_SCALE_V 4.20f // Wemos D1 Mini 內建 220k+100k 再外串 100kΩ => 滿量程 4.20V
+#define BAT_DETECT_RAW_MIN 100 // 低於此值 (~0.41V) 判定為未接偵測電阻的舊盒子，自動隱藏電量
 
 #define DNS_PORT 53
 #define MAX_SSE_CLIENTS 6
 #define CELEBRATE_MS 1500 // 定格慶祝與防連點保護期 (1.5 秒，避免誤拍洗掉成績)
 
-// EEPROM 持久化 Wi-Fi 結構（支援記憶最後 3 組 SSID + 密碼，完全向下相容舊版 V1）
+// EEPROM 持久化 Wi-Fi 結構（支援記憶最後 3 組 SSID + 密碼，完全向下相容舊版
+// V1）
 #define MAX_WIFI_SLOTS 3
 #define EEPROM_MAGIC_V1 0x55AA10EC
 #define EEPROM_MAGIC_V2 0x55AA20EC
@@ -92,11 +97,11 @@ enum GameMode {
   MODE_SPEED_TAPPER = 1, // 遊戲 2：十秒狂拍手速王 (10 秒內狂拍次數)
   MODE_LIGHTNING = 2,    // 遊戲 3：閃電神經對決 (隨機 2.5~6 秒信號瞬間拔槍)
   MODE_DINO = 3,         // 遊戲 4：經典離線小恐龍 (Chrome T-Rex 跳躍跑酷)
-  MODE_CLIFF = 4,        // 遊戲 5：懸崖勒馬極限煞車 (第 1 拍起跑、第 2 拍極限死剎)
-  MODE_STACKER = 5,      // 遊戲 6：極限摩天疊疊樂 (Tower Stacker 精準堆疊)
-  MODE_JETPACK = 6,      // 遊戲 7：噴射背包穿洞 (Jetpack Cave 拍擊推進)
-  MODE_VOCAB_TF = 7,     // 遊戲 8：108課綱單字是非閃電戰 (對的拍/錯的忍住)
-  MODE_VOCAB_RADAR = 8   // 遊戲 9：108課綱單字雷達四選一 (掃到正解拍下)
+  MODE_CLIFF = 4,    // 遊戲 5：懸崖勒馬極限煞車 (第 1 拍起跑、第 2 拍極限死剎)
+  MODE_STACKER = 5,  // 遊戲 6：極限摩天疊疊樂 (Tower Stacker 精準堆疊)
+  MODE_JETPACK = 6,  // 遊戲 7：噴射背包穿洞 (Jetpack Cave 拍擊推進)
+  MODE_VOCAB_TF = 7, // 遊戲 8：108課綱單字是非閃電戰 (對的拍/錯的忍住)
+  MODE_VOCAB_RADAR = 8 // 遊戲 9：108課綱單字雷達四選一 (掃到正解拍下)
 };
 GameMode currentGameMode = MODE_TIME_LORD;
 
@@ -150,6 +155,44 @@ bool findMeActive = false;
 unsigned long findMeStartMs = 0;
 int findMeLastStep = -1;
 
+// 🔋 電池電量偵測狀態 (透過 A0 + 100kΩ 分壓電阻，非阻塞定期平滑取樣)
+bool batDetected = false;
+int batRawAdc = 0;
+float batVolt = 0.0f;
+int batPct = -1;
+
+int calcLiIonPercent(float v) {
+  if (v >= 4.16f) return 100;
+  if (v <= 3.30f) return 0;
+  if (v >= 3.95f) return 75 + (int)((v - 3.95f) / (4.16f - 3.95f) * 25.0f);
+  if (v >= 3.75f) return 40 + (int)((v - 3.75f) / (3.95f - 3.75f) * 35.0f);
+  if (v >= 3.55f) return 15 + (int)((v - 3.55f) / (3.75f - 3.55f) * 25.0f);
+  return (int)((v - 3.30f) / (3.55f - 3.30f) * 15.0f);
+}
+
+void sampleBattery(bool initial) {
+  long sum = 0;
+  for (int i = 0; i < 4; i++) {
+    sum += analogRead(PIN_BAT_ADC);
+  }
+  int raw = (int)(sum / 4);
+  batRawAdc = raw;
+  if (raw < BAT_DETECT_RAW_MIN) {
+    batDetected = false;
+    batVolt = 0.0f;
+    batPct = -1;
+    return;
+  }
+  float v = ((float)raw / 1023.0f) * BAT_FULL_SCALE_V;
+  if (initial || !batDetected) {
+    batVolt = v;
+  } else {
+    batVolt = batVolt * 0.7f + v * 0.3f;
+  }
+  batDetected = true;
+  batPct = calcLiIonPercent(batVolt);
+}
+
 // 伺服器與客戶端實例
 DNSServer dnsServer;
 ESP8266WebServer server(80);
@@ -158,7 +201,8 @@ WiFiClient sseClients[MAX_SSE_CLIENTS];
 unsigned long sseConnectTime[MAX_SSE_CLIENTS] = {0};
 unsigned long lastSsePingMs = 0;
 
-// --------------------------- EEPROM 3 組 Wi-Fi 記憶與智慧選網引擎 ---------------------------
+// --------------------------- EEPROM 3 組 Wi-Fi 記憶與智慧選網引擎
+// ---------------------------
 enum WifiAutoState {
   WAUTO_IDLE = 0,
   WAUTO_SCANNING,
@@ -277,8 +321,9 @@ void loadWifiFromEEPROM() {
       strncpy(wifiStore.slots[0].ssid, oldCfg.ssid, 32);
       strncpy(wifiStore.slots[0].pass, oldCfg.pass, 64);
       persistWifiStore();
-      Serial.printf("[EEPROM] 已將舊版單組 Wi-Fi (%s) 無痛升級至 3 組記憶槽！\n",
-                    oldCfg.ssid);
+      Serial.printf(
+          "[EEPROM] 已將舊版單組 Wi-Fi (%s) 無痛升級至 3 組記憶槽！\n",
+          oldCfg.ssid);
     } else {
       wifiStore.count = 0;
       savedWifiSsid = "";
@@ -312,8 +357,8 @@ void saveWifiToEEPROM(const String &ssid, const String &pass) {
   }
 
   // 既有項目往後移一格（超過 3 組自動淘汰最舊的第 3 組）
-  int shiftMax =
-      (wifiStore.count >= MAX_WIFI_SLOTS) ? (MAX_WIFI_SLOTS - 1) : wifiStore.count;
+  int shiftMax = (wifiStore.count >= MAX_WIFI_SLOTS) ? (MAX_WIFI_SLOTS - 1)
+                                                     : wifiStore.count;
   for (int i = shiftMax; i > 0; i--) {
     wifiStore.slots[i] = wifiStore.slots[i - 1];
   }
@@ -359,10 +404,9 @@ bool startNonBlockingInternetProbe() {
     Serial.println("[WIFI-AUTO] 無法連通外網 80 埠 (無外網)");
     return false;
   }
-  inetProbeClient.print(
-      "GET /generate_204 HTTP/1.1\r\n"
-      "Host: connectivitycheck.gstatic.com\r\n"
-      "Connection: close\r\n\r\n");
+  inetProbeClient.print("GET /generate_204 HTTP/1.1\r\n"
+                        "Host: connectivitycheck.gstatic.com\r\n"
+                        "Connection: close\r\n\r\n");
   wifiStateStartMs = millis();
   wifiAutoState = WAUTO_PROBE_WAIT;
   return true;
@@ -392,8 +436,9 @@ void finishOrAdvanceAutoCandidate(bool currentConnected, bool hasInet) {
 
   if (currentConnected && lanFallbackSlot < 0 && currentTryingSlot >= 0) {
     lanFallbackSlot = currentTryingSlot;
-    Serial.printf("[WIFI-AUTO] 槽 #%d (%s) 僅區網無外網，列為備援並續測下一組...\n",
-                  lanFallbackSlot + 1, wifiStore.slots[lanFallbackSlot].ssid);
+    Serial.printf(
+        "[WIFI-AUTO] 槽 #%d (%s) 僅區網無外網，列為備援並續測下一組...\n",
+        lanFallbackSlot + 1, wifiStore.slots[lanFallbackSlot].ssid);
   }
 
   autoCandIdx++;
@@ -414,7 +459,8 @@ void finishOrAdvanceAutoCandidate(bool currentConnected, bool hasInet) {
   } else {
     WiFi.disconnect(false);
     wifiAutoState = WAUTO_IDLE;
-    Serial.println("[WIFI-AUTO] 現場無可用記憶 Wi-Fi，已停止搜尋以鎖定 192.168.4.1 穩定！");
+    Serial.println("[WIFI-AUTO] 現場無可用記憶 Wi-Fi，已停止搜尋以鎖定 "
+                   "192.168.4.1 穩定！");
   }
 }
 
@@ -458,7 +504,8 @@ void updateWifiAutoManager(unsigned long now) {
     if (autoCandCount == 0) {
       WiFi.disconnect(false);
       wifiAutoState = WAUTO_IDLE;
-      Serial.println("[WIFI-AUTO] 現場未偵測到任何已記憶的 Wi-Fi，專注本機熱點 192.168.4.1。");
+      Serial.println("[WIFI-AUTO] 現場未偵測到任何已記憶的 Wi-Fi，專注本機熱點 "
+                     "192.168.4.1。");
       return;
     }
     autoCandIdx = 0;
@@ -916,8 +963,9 @@ void handleActionTrigger() {
                    0x7FFFFFFF);
     if (seed == 0)
       seed = 12345;
-    String json = "{\"type\":\"VOCAB_BTN\",\"mode\":" +
-                  String(currentGameMode) + ",\"seed\":" + String(seed) + "}";
+    String json =
+        "{\"type\":\"VOCAB_BTN\",\"mode\":" + String(currentGameMode) +
+        ",\"seed\":" + String(seed) + "}";
     broadcastSSE(json);
     Serial.printf("[VOCAB] 拍擊按鈕！(模式 %d, seed=%lu)\n", currentGameMode,
                   (unsigned long)seed);
@@ -1010,9 +1058,9 @@ void handleSetMode() {
     String json =
         "{\"type\":\"RESET\",\"mode\":" + String(currentGameMode) + "}";
     broadcastSSE(json);
-    const char *modeNames[] = {"十秒停秒", "十秒手速", "閃電對決",
-                               "離線小恐龍", "懸崖勒馬", "摩天疊疊樂",
-                               "噴射背包", "單字是非戰", "單字雷達四選一"};
+    const char *modeNames[] = {"十秒停秒",   "十秒手速",   "閃電對決",
+                               "離線小恐龍", "懸崖勒馬",   "摩天疊疊樂",
+                               "噴射背包",   "單字是非戰", "單字雷達四選一"};
     Serial.printf("[GAME] 切換模式為: %s\n", modeNames[currentGameMode]);
   }
   server.send(200, "application/json",
@@ -1097,7 +1145,9 @@ void handleWifiStatus() {
   bool isConn = (WiFi.status() == WL_CONNECTED);
   String json = "{";
   json += "\"connected\":" + String(isConn ? "true" : "false") + ",";
-  json += "\"internet\":" + String((isConn && wifiHasInternet) ? "true" : "false") + ",";
+  json +=
+      "\"internet\":" + String((isConn && wifiHasInternet) ? "true" : "false") +
+      ",";
   json += "\"wifi_state\":\"" + String(stStr) + "\",";
   json += "\"ssid\":\"" + safeCurSsid + "\",";
   json += "\"ip\":\"" + (isConn ? WiFi.localIP().toString() : "") + "\",";
@@ -1113,6 +1163,10 @@ void handleWifiStatus() {
   json += "\"max_blk\":" + String(ESP.getMaxFreeBlockSize()) + ",";
   json += "\"saved_ssid\":\"" + safeSavedSsid + "\",";
   json += "\"saved_list\":" + savedArr + ",";
+  json += "\"bat_ok\":" + String(batDetected ? "true" : "false") + ",";
+  json += "\"bat_pct\":" + String(batPct) + ",";
+  json += "\"bat_v\":" + String(batVolt, 2) + ",";
+  json += "\"bat_raw\":" + String(batRawAdc) + ",";
   json += "\"last_ota_err\":\"" + safeOtaErr + "\"";
   json += "}";
   server.send(200, "application/json", json);
@@ -1233,7 +1287,8 @@ void performCloudOTA(const String &url) {
   wifiAutoState = WAUTO_IDLE;
   WiFi.setSleepMode(WIFI_NONE_SLEEP);
 
-  // 若外部 Wi-Fi 尚未連上、或目前連到的只是無外網區網，依序從 3 組記憶清單找「真能上外網」的 Wi-Fi！
+  // 若外部 Wi-Fi 尚未連上、或目前連到的只是無外網區網，依序從 3
+  // 組記憶清單找「真能上外網」的 Wi-Fi！
   auto quickBlockingInetCheck = []() -> bool {
     IPAddress ip;
     if (!WiFi.hostByName("connectivitycheck.gstatic.com", ip) ||
@@ -1243,7 +1298,8 @@ void performCloudOTA(const String &url) {
     c.setTimeout(1500);
     if (!c.connect(ip, 80))
       return false;
-    c.print("GET /generate_204 HTTP/1.1\r\nHost: connectivitycheck.gstatic.com\r\nConnection: close\r\n\r\n");
+    c.print("GET /generate_204 HTTP/1.1\r\nHost: "
+            "connectivitycheck.gstatic.com\r\nConnection: close\r\n\r\n");
     unsigned long t0 = millis();
     String line = "";
     while (millis() - t0 < 2000 && (c.connected() || c.available())) {
@@ -1309,8 +1365,8 @@ void performCloudOTA(const String &url) {
     } else if (WiFi.status() == WL_CONNECTED) {
       lastOtaError = "已連 " + WiFi.SSID() + " 但無外網(可能需網頁登入)";
     } else {
-      lastOtaError = "現場無可用記憶 Wi-Fi (" + savedWifiSsid + ") st=" +
-                     String(WiFi.status());
+      lastOtaError = "現場無可用記憶 Wi-Fi (" + savedWifiSsid +
+                     ") st=" + String(WiFi.status());
     }
     Serial.printf("[CLOUD-OTA] ❌ %s\n", lastOtaError.c_str());
     // ❌ Wi-Fi 未連線專屬音效：2 聲短低音「嘟-嘟」（與下載失敗區分！）
@@ -1323,8 +1379,9 @@ void performCloudOTA(const String &url) {
     return;
   }
 
-  // 3. 釋放背景連線 RAM（停掉 WebServer/SSE/DNS/mDNS，但不切換 WiFi.mode 以免踢斷外部 STA！）
-  // 💡 進入連線階段：按鈕燈「恆亮」，明確告知已連上 Wi-Fi、正在連線 GitHub
+  // 3. 釋放背景連線 RAM（停掉 WebServer/SSE/DNS/mDNS，但不切換 WiFi.mode
+  // 以免踢斷外部 STA！） 💡 進入連線階段：按鈕燈「恆亮」，明確告知已連上
+  // Wi-Fi、正在連線 GitHub
   setLeds(true);
   customVocabPayload = "";
   customVocabTitle = "";
@@ -1336,13 +1393,15 @@ void performCloudOTA(const String &url) {
   dnsServer.stop();
   MDNS.end();
   delay(120);
-  Serial.printf("[CLOUD-OTA] 釋放記憶體完成，IP: %s, 可用 Heap: %u bytes, MaxBlk: %u bytes\n",
+  Serial.printf("[CLOUD-OTA] 釋放記憶體完成，IP: %s, 可用 Heap: %u bytes, "
+                "MaxBlk: %u bytes\n",
                 WiFi.localIP().toString().c_str(), ESP.getFreeHeap(),
                 ESP.getMaxFreeBlockSize());
 
   // 4. 設定進度燈號、25秒長逾時與四音凱旋成功音效
   // 💡 真正開始下載寫入 Flash 時：每 80ms 翻轉一次 (每秒約閃 6 次俐落極速急閃)
-  ESPhttpUpdate.setClientTimeout(25000); // 放寬至 25 秒，杜絕慢速 Wi-Fi 握手超時！
+  ESPhttpUpdate.setClientTimeout(
+      25000); // 放寬至 25 秒，杜絕慢速 Wi-Fi 握手超時！
   ESPhttpUpdate.rebootOnUpdate(true);
   ESPhttpUpdate.setFollowRedirects(HTTPC_STRICT_FOLLOW_REDIRECTS);
   ESPhttpUpdate.onProgress([](int cur, int total) {
@@ -1369,10 +1428,13 @@ void performCloudOTA(const String &url) {
     digitalWrite(PIN_LED_EXT, LOW);
   });
 
-  // 5. 開始下載並寫入 Flash（內建「晶片錯峰排隊 + 隨機退避重試 5 次」，多顆同時按也不撞車！）
-  // 先依晶片 ID 隨機錯開 0.2 ~ 3.6 秒，避免多顆同時按下去瞬間擠爆同一個 2.4GHz 頻道！
-  unsigned long initialStaggerMs = ((ESP.getChipId() % 4) * 900) + random(200, 900);
-  Serial.printf("[CLOUD-OTA] 錯峰排隊等待 %lu ms 後開始連線...\n", initialStaggerMs);
+  // 5. 開始下載並寫入 Flash（內建「晶片錯峰排隊 + 隨機退避重試 5
+  // 次」，多顆同時按也不撞車！） 先依晶片 ID 隨機錯開 0.2 ~ 3.6
+  // 秒，避免多顆同時按下去瞬間擠爆同一個 2.4GHz 頻道！
+  unsigned long initialStaggerMs =
+      ((ESP.getChipId() % 4) * 900) + random(200, 900);
+  Serial.printf("[CLOUD-OTA] 錯峰排隊等待 %lu ms 後開始連線...\n",
+                initialStaggerMs);
   unsigned long staggerStart = millis();
   while (millis() - staggerStart < initialStaggerMs) {
     setLeds(((millis() - staggerStart) / 300) % 2 == 0);
@@ -1421,17 +1483,25 @@ void performCloudOTA(const String &url) {
     int errCode = ESPhttpUpdate.getLastError();
     String errStr = ESPhttpUpdate.getLastErrorString();
     lastOtaError = "Err(" + String(errCode) + ") " + errStr + sslDiag +
-                   " [Heap:" + String(heapBefore / 1024) + "K Blk:" +
-                   String(blkBefore / 1024) + "K RSSI:" + String(WiFi.RSSI()) +
-                   "]";
+                   " [Heap:" + String(heapBefore / 1024) +
+                   "K Blk:" + String(blkBefore / 1024) +
+                   "K RSSI:" + String(WiFi.RSSI()) + "]";
     Serial.printf("[CLOUD-OTA] 第 %d 次失敗: %s\n", attempt,
                   lastOtaError.c_str());
     if (attempt < MAX_OTA_ATTEMPTS) {
-      // 🔀 隨機指數退避 (2~5s -> 4~8s -> 5~10s -> 6~12s)，自動讓道給正在全速下載的按鈕，錯峰接力過關！
-      unsigned long minBackoff = (attempt == 1) ? 2000 : (attempt == 2) ? 4000 : (attempt == 3) ? 5000 : 6000;
-      unsigned long maxBackoff = (attempt == 1) ? 5000 : (attempt == 2) ? 8000 : (attempt == 3) ? 10000 : 12000;
+      // 🔀 隨機指數退避 (2~5s -> 4~8s -> 5~10s ->
+      // 6~12s)，自動讓道給正在全速下載的按鈕，錯峰接力過關！
+      unsigned long minBackoff = (attempt == 1)   ? 2000
+                                 : (attempt == 2) ? 4000
+                                 : (attempt == 3) ? 5000
+                                                  : 6000;
+      unsigned long maxBackoff = (attempt == 1)   ? 5000
+                                 : (attempt == 2) ? 8000
+                                 : (attempt == 3) ? 10000
+                                                  : 12000;
       unsigned long waitMs = random(minBackoff, maxBackoff);
-      Serial.printf("[CLOUD-OTA] 頻道忙碌，隨機退避 %lu ms 後重試...\n", waitMs);
+      Serial.printf("[CLOUD-OTA] 頻道忙碌，隨機退避 %lu ms 後重試...\n",
+                    waitMs);
       unsigned long bStart = millis();
       while (millis() - bStart < waitMs) {
         setLeds(((millis() - bStart) / 250) % 2 == 0);
@@ -1509,7 +1579,8 @@ void setup() {
   snprintf(apName, sizeof(apName), "Timer10s_%s", chipIdHex);
 
   WiFi.mode(WIFI_AP_STA);
-  // ⚡ 關閉 Wi-Fi 省電休眠 (DTIM Sleep)，大幅消除連外部區網 IP 時 30~120ms 的隨機延遲！
+  // ⚡ 關閉 Wi-Fi 省電休眠 (DTIM Sleep)，大幅消除連外部區網 IP 時 30~120ms
+  // 的隨機延遲！
   WiFi.setSleepMode(WIFI_NONE_SLEEP);
   WiFi.softAPConfig(IPAddress(192, 168, 4, 1), IPAddress(192, 168, 4, 1),
                     IPAddress(255, 255, 255, 0));
@@ -1609,6 +1680,15 @@ void setup() {
   httpUpdater.setup(&server, "/update");
   Serial.println("[OTA] 本地韌體更新: http://192.168.4.1/update");
 
+  sampleBattery(true);
+  if (batDetected) {
+    Serial.printf("[BAT] 偵測到電池電量: %d%% (%.2fV, ADC=%d)\n", batPct, batVolt,
+                  batRawAdc);
+  } else {
+    Serial.printf("[BAT] 未偵測到 A0 電量電阻 (ADC=%d)，自動隱藏電量顯示。\n",
+                  batRawAdc);
+  }
+
   server.begin();
   Serial.println("[WEB] 伺服器啟動完成，進入歸零就緒狀態。");
 
@@ -1626,7 +1706,9 @@ void loop() {
   unsigned long now = millis();
   updateFindMeAlert(now);
 
-  // 🌐 3 組記憶 Wi-Fi 非阻塞智慧選網狀態機（自動優先連「真能上外網」的記憶熱點，無外網則保底區網或 192.168.4.1）
+  // 🌐 3 組記憶 Wi-Fi
+  // 非阻塞智慧選網狀態機（自動優先連「真能上外網」的記憶熱點，無外網則保底區網或
+  // 192.168.4.1）
   updateWifiAutoManager(now);
 
   // 🌐 每當成功連上外部 Wi-Fi 或取得新區網 IP 時，立即重啟並重新廣播 mDNS，確保
@@ -1644,13 +1726,20 @@ void loop() {
     }
   }
 
-  // 💓 SSE 心跳保活與幽靈連線清理 (每 6 秒發送一次，手速狂拍執行中暫停以保 100%
-  // 極速)
+  // 💓 SSE 心跳保活與電量平滑取樣 (每 6 秒發送一次；遊戲進行中跳過 ADC 取樣以免干擾 Wi-Fi 與按鍵)
   if (!(currentGameMode == MODE_SPEED_TAPPER &&
         currentState == STATE_RUNNING)) {
     if (now - lastSsePingMs >= 6000) {
       lastSsePingMs = now;
-      broadcastSSE("{\"type\":\"PING\"}");
+      if (currentState != STATE_RUNNING) {
+        sampleBattery(false);
+      }
+      if (batDetected) {
+        broadcastSSE("{\"type\":\"PING\",\"bat\":" + String(batPct) +
+                     ",\"bv\":" + String(batVolt, 2) + "}");
+      } else {
+        broadcastSSE("{\"type\":\"PING\"}");
+      }
     }
   }
 
@@ -1722,14 +1811,16 @@ void loop() {
   // CPS)，放開連續保持 8ms 一般模式 (Mode 0, 2, 3, 4)：鎖定 60ms，放開連續保持
   // 18ms，徹底根除任何連擊彈跳！
   int pinVal = digitalRead(PIN_BUTTON);
-  unsigned long lockoutMs = (currentGameMode == MODE_SPEED_TAPPER) ? 25
-                          : (currentGameMode == MODE_JETPACK ||
-                             currentGameMode == MODE_VOCAB_TF)     ? 40
-                                                                   : 60;
-  unsigned long releaseMs = (currentGameMode == MODE_SPEED_TAPPER) ? 8
-                          : (currentGameMode == MODE_JETPACK ||
-                             currentGameMode == MODE_VOCAB_TF)     ? 12
-                                                                   : 18;
+  unsigned long lockoutMs =
+      (currentGameMode == MODE_SPEED_TAPPER) ? 25
+      : (currentGameMode == MODE_JETPACK || currentGameMode == MODE_VOCAB_TF)
+          ? 40
+          : 60;
+  unsigned long releaseMs =
+      (currentGameMode == MODE_SPEED_TAPPER) ? 8
+      : (currentGameMode == MODE_JETPACK || currentGameMode == MODE_VOCAB_TF)
+          ? 12
+          : 18;
 
   if (btnPhysState == BTN_STATE_RELEASED) {
     // 當前處於放開狀態：只要檢測到 LOW 且距上次按下 >= lockoutMs，立即 0ms
@@ -1770,9 +1861,9 @@ void loop() {
           "{\"type\":\"RESET\",\"mode\":" + String(currentGameMode) + "}";
       broadcastSSE(json);
 
-      const char *modeNames[] = {"十秒停秒", "十秒手速", "閃電對決",
-                                 "離線小恐龍", "懸崖勒馬", "摩天疊疊樂",
-                                 "噴射背包", "單字是非戰", "單字雷達四選一"};
+      const char *modeNames[] = {"十秒停秒",   "十秒手速",   "閃電對決",
+                                 "離線小恐龍", "懸崖勒馬",   "摩天疊疊樂",
+                                 "噴射背包",   "單字是非戰", "單字雷達四選一"};
       Serial.printf("[BUTTON] 實體按鈕長按 1.8s 切換模式為: %s\n",
                     modeNames[currentGameMode]);
     }

@@ -777,6 +777,9 @@
       </button>
     </div>
     <div class="toolbar-right">
+      <button class="pill-btn" id="batBadge" style="display:none; font-family:'Orbitron', monospace;" onclick="showBatteryToast()" title="按鈕盒即時電池電量">
+        🔋 --%
+      </button>
       <button class="pill-btn btn-wifi" id="btnWifi" onclick="openWifiDrawer()">
         🌐 網路與雲端
       </button>
@@ -1848,9 +1851,49 @@
 
     let signalStartTime = 0;
 
+    // 🔋 電池電量狀態顯示 (相容未接 A0 電阻之舊盒子，自動隱藏)
+    let latestBatPct = -1;
+    let latestBatVolt = 0;
+    function updateBatteryUI(pct, volt) {
+      const el = document.getElementById('batBadge');
+      if (!el) return;
+      if (pct === undefined || pct === null || pct < 0) {
+        el.style.display = 'none';
+        return;
+      }
+      latestBatPct = pct;
+      latestBatVolt = Number(volt || 0);
+      el.style.display = 'inline-flex';
+      const icon = pct < 20 ? '🪫' : '🔋';
+      el.innerHTML = `${icon} ${pct}%`;
+      el.title = `按鈕盒電量: ${pct}% (${latestBatVolt.toFixed(2)}V)`;
+      if (pct < 20) {
+        el.style.color = '#ff4d6d';
+        el.style.borderColor = 'rgba(255, 77, 109, 0.75)';
+        el.style.background = 'rgba(255, 0, 85, 0.22)';
+      } else if (pct < 50) {
+        el.style.color = '#ffb703';
+        el.style.borderColor = 'rgba(255, 183, 3, 0.55)';
+        el.style.background = 'rgba(15, 23, 42, 0.85)';
+      } else {
+        el.style.color = '#00ff87';
+        el.style.borderColor = 'rgba(0, 255, 135, 0.45)';
+        el.style.background = 'rgba(15, 23, 42, 0.85)';
+      }
+    }
+    function showBatteryToast() {
+      if (latestBatPct < 0) return;
+      const warn = latestBatPct < 20 ? ' ⚠️ 電量偏低，請先充電再更新韌體！' : '';
+      showToast(`🔋 按鈕盒電量：${latestBatPct}%（${latestBatVolt.toFixed(2)}V）${warn}`);
+    }
+
     // 狀態機處理：由後端事件驅動
     function applyState(data) {
-      if (!data || data.type === 'PING') return;
+      if (!data) return;
+      if (data.type === 'PING') {
+        if (data.bat !== undefined) updateBatteryUI(data.bat, data.bv);
+        return;
+      }
       if (audioCtx.state === 'suspended') audioCtx.resume();
 
       if (data.mode !== undefined && data.mode !== currentGameMode) {
@@ -2193,8 +2236,19 @@
             }
           }
 
+          if (d.bat_ok) {
+            updateBatteryUI(d.bat_pct, d.bat_v);
+          } else if (d.bat_ok === false) {
+            updateBatteryUI(-1, 0);
+          }
+          const batColor = !d.bat_ok ? 'var(--muted)' : (d.bat_pct < 20 ? '#ff6b6b' : (d.bat_pct < 50 ? 'var(--gold)' : 'var(--green)'));
+          const batDiagText = d.bat_ok
+            ? `${d.bat_pct}% (${Number(d.bat_v).toFixed(2)}V · ADC ${d.bat_raw})${d.bat_pct < 20 ? ' ⚠️ 建議先充電再OTA' : ''}`
+            : `未偵測到 A0 電阻 (ADC ${d.bat_raw !== undefined ? d.bat_raw : '-'})`;
+
           const diagHtml = `
             <div style="margin-top:10px; padding-top:8px; border-top:1px dashed rgba(255,255,255,0.18); font-size:0.76rem; color:var(--muted); line-height:1.55; font-family:monospace; word-break:break-all;">
+              <div>🔋 電池電量: <strong style="color:${batColor};">${batDiagText}</strong></div>
               <div>💾 Flash: <strong style="color:var(--text);">${flashMb}</strong> (OTA區 ${otaFree}) · RAM ${heapKb} (連續 ${blkKb})</div>
               <div>📡 記憶組數: <strong style="color:var(--text);">${savedList.length}/3</strong>${d.connected ? ` · 訊號 ${d.rssi} dBm` : ''}</div>
               <div>🩺 上次長按OTA: <strong style="color:${errColor};">${lastErr}</strong></div>
